@@ -1,0 +1,162 @@
+package kernel
+
+import (
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+)
+
+// from 11/29 to 12/03 the integration unit passed compile and smoke and was held by kernel_unported
+// and kernel_copied alone, and no end-to-end run was measured: while only those fail, the run is
+// measured, at most once in 30 minutes, and its rate said; any other failing gate, or a failed
+// compile, measures nothing
+func TestTheEndToEndRunIsMeasuredWhileOnlyThePortsBookkeepingFails(t *testing.T) {
+	RegisterIntegrationEval("uint", func(string, []EvalBench) (string, string) { return "", "" })
+	defer UnregisterIntegrationEval("uint")
+	runs := 0
+	old := e2ePreviewRun
+	e2ePreviewRun = func(ws, unitID string) EvalBenchRun {
+		runs++
+		return EvalBenchRun{Metrics: []Metric{{Label: e2eMeasuredLabel, Value: 3.5, Unit: "tok/s"}}, PromptIDs: []int{1, 2}, GeneratedIDs: []int{3, 4, 5},
+			ModelBytes: 72 << 30, Loaders: []E2ELoader{{PID: 1, TookBytes: 71 << 30}, {PID: 2}}}
+	}
+	defer func() { e2ePreviewRun = old }()
+	e2ePreviewMu.Lock()
+	delete(e2ePreviewLast, "uint")
+	e2ePreviewMu.Unlock()
+	res := VerifyResult{Compile: "pass", Smoke: "pass", Gates: []string{"kernel_unported", "kernel_copied"}}
+	got := e2ePreview(t.TempDir(), "uint", res)
+	if !strings.Contains(got, "[THE END-TO-END RUN, MEASURED WHILE kernel_unported, kernel_copied FAIL") ||
+		!strings.Contains(got, ".einsteinOS/verify/uint/e2e.sh ran 0s; the most of the model a process of it took in: 71.00 GiB of 72.00 GiB\n3.5 tok/s, measured by the kernel; prompt 2 token(s), generated 3") || runs != 1 {
+		t.Fatalf("%q runs=%d", got, runs)
+	}
+	if again := e2ePreview(t.TempDir(), "uint", res); again != "" || runs != 1 {
+		t.Fatalf("measured again within 30 minutes: %q", again)
+	}
+	e2ePreviewMu.Lock()
+	e2ePreviewLast["uint"] = time.Now().Add(-time.Hour)
+	e2ePreviewMu.Unlock()
+	for _, r := range []VerifyResult{
+		{Compile: "pass", Smoke: "pass", Gates: []string{"kernel_unported", "port_extra"}},
+		{Compile: "fail", Smoke: "skipped"},
+		{Compile: "pass", Smoke: "pass"},
+	} {
+		if p := e2ePreview(t.TempDir(), "uint", r); p != "" {
+			t.Fatalf("%+v: %q", r, p)
+		}
+	}
+	if p := e2ePreview(t.TempDir(), "uother", res); p != "" {
+		t.Fatalf("a unit with no evaluation measured: %q", p)
+	}
+	// 12/04 07:54:20 the verification was held by weak_definition alone: the run is measured
+	if p := e2ePreview(t.TempDir(), "uint", VerifyResult{Compile: "pass", Smoke: "pass", Gates: []string{"weak_definition"}}); !strings.Contains(p, "MEASURED WHILE weak_definition FAIL") || runs != 2 {
+		t.Fatalf("held by weak_definition alone, not measured: %q runs=%d", p, runs)
+	}
+	// 12/04 12:38:30 the verification was held by lean_unproved alone: the run is measured
+	e2ePreviewLast["uint"] = time.Now().Add(-time.Hour)
+	if p := e2ePreview(t.TempDir(), "uint", VerifyResult{Compile: "pass", Smoke: "pass", Gates: []string{"lean_unproved"}}); !strings.Contains(p, "MEASURED WHILE lean_unproved FAIL") || runs != 3 {
+		t.Fatalf("held by lean_unproved alone, not measured: %q runs=%d", p, runs)
+	}
+}
+
+// 12/03 05:55:01 the run's text, cut at 1500 bytes, ended in the third process it listed: the
+// first gate's text is given whole, and the port's counterpart of the reference's rate program is
+// said when no process of the run ran it
+func TestTheEndToEndRunsTextIsWholeAndNamesTheRateProgramNotRun(t *testing.T) {
+	ws := t.TempDir()
+	putTree(t, ws, map[string]string{".einsteinOS/port/uint.tsv": "src/program/generate.cpp\tmain\tsrc/driver/generate_cli.cpp\tmain\n"})
+	RegisterIntegrationEval("uint", func(string, []EvalBench) (string, string) { return "", "" })
+	defer UnregisterIntegrationEval("uint")
+	RegisterIntegrationRatePrograms("uint", []RateProgram{{Target: "strata", Sources: []string{"src/program/generate.cpp"}}})
+	defer RegisterIntegrationRatePrograms("uint", nil)
+	long := strings.Repeat("pid 1 /tmp/x/build/kv_q8_parity: the port's: true; model weight files 0; ", 60)
+	old := e2ePreviewRun
+	e2ePreviewRun = func(ws, unitID string) EvalBenchRun {
+		return EvalBenchRun{Tail: long, Programs: map[string]string{"/tmp/x/build/kv_q8_parity": "abc"}}
+	}
+	defer func() { e2ePreviewRun = old }()
+	e2ePreviewMu.Lock()
+	delete(e2ePreviewLast, "uint")
+	e2ePreviewMu.Unlock()
+	got := e2ePreview(ws, "uint", VerifyResult{Compile: "pass", Smoke: "pass", Gates: []string{"kernel_unported"}})
+	if !strings.Contains(got, "src/driver/generate_cli.cpp, in the port the counterpart of the program of the theory's module strata") ||
+		!strings.Contains(got, "ran as no executable of the run's processes; the workspace's executables they ran: kv_q8_parity") ||
+		strings.Contains(got, "...") && len(got) < 2000 {
+		t.Fatalf("%q", got)
+	}
+}
+
+// 12/03 08:37:05 no port map mapped the main of src/program/generate.cpp, and the run's text said
+// nothing of the rate program: a rate program with no counterpart is said, with its sources
+func TestARateProgramWithNoCounterpartIsSaid(t *testing.T) {
+	ws := t.TempDir()
+	putTree(t, ws, map[string]string{".einsteinOS/port/uint.tsv": "src/kernels/gdn.cu\tgdn_step\tsrc/ix_gdn.cu\tgdn_step\n"})
+	got := e2eRateCounterpartText(ws, []RateProgram{{Target: "generate_driver", Sources: []string{"src/program/generate.cpp", "src/program/main.cpp"}}},
+		EvalBenchRun{Programs: map[string]string{"/tmp/x/build/kv_q8_parity": "a", "/tmp/x/build/ref-device": "b"}})
+	want := "\nthe program of the theory's module generate_driver (src/program/generate.cpp src/program/main.cpp), which prints the rate it generates tokens at, has no counterpart in the port: no port map maps its main; the workspace's executables the run's processes ran: kv_q8_parity ref-device"
+	if got != want {
+		t.Fatalf("%q", got)
+	}
+}
+
+// 12/03 09:34:07 the run's text said nothing of the rate program: with none known, it says so
+func TestNoRateProgramKnownIsSaid(t *testing.T) {
+	if got := e2eRateCounterpartText(t.TempDir(), nil, EvalBenchRun{}); got != e2eRateNoneKnown {
+		t.Fatalf("%q", got)
+	}
+}
+
+func TestTheRateProgramsAreShownWithTheirSources(t *testing.T) {
+	if got := rateProgramsShown(nil); got != "none" {
+		t.Fatalf("%q", got)
+	}
+	if got := rateProgramsShown([]RateProgram{{Target: "generate_driver", Sources: []string{"src/program/generate.cpp"}}}); got != "generate_driver (src/program/generate.cpp)" {
+		t.Fatalf("%q", got)
+	}
+}
+
+// 12/03 14:20:51 generate_cli ran in no process of e2e.sh, build.sh having compiled it into a
+// directory of mktemp's: where the build put the rate program's counterpart, and whether it is
+// there now, is said
+// 12/04 00:30:38 the counterpart was said compiled into …/bu... and not there: the -o of a command
+// longer than a process's cut Cmdline is read from the build's whole command lines
+func TestWhereTheBuildPutTheRateProgramsCounterpartIsReadFromTheWholeCommand(t *testing.T) {
+	ws := t.TempDir()
+	putTree(t, ws, map[string]string{
+		".einsteinOS/port/uint.tsv": "src/program/generate.cpp\tmain\tsrc/driver/generate_cli.cpp\tmain\n",
+		"build/bin/generate_cli":    "elf",
+	})
+	progs := []RateProgram{{Target: "generate_driver", Sources: []string{"src/program/generate.cpp"}}}
+	whole := "/usr/local/corex/bin/clang++ -std=c++17 -O2 -Wall -Wextra -ffp-contract=off -pthread -Iinclude -Itests/k39_integration " +
+		"-mavx512bw -mavx512dq -mavx512f -mavx512vbmi -mavx512vl -mavx512vnni src/driver/generate_cli.cpp -o " + filepath.Join(ws, "build/bin/generate_cli")
+	build := ProcTrace{Cmdlines: []string{whole}, Processes: []ProcSeen{{Cmdline: truncStr(whole, 200)}}}
+	want := "\nsrc/driver/generate_cli.cpp, the rate program's counterpart, was compiled by build.sh into " + filepath.Join(ws, "build/bin/generate_cli") + " — there after build.sh ended"
+	if got := rateBuiltText(ws, progs, build); got != want {
+		t.Fatalf("%q", got)
+	}
+}
+
+func TestWhereTheBuildPutTheRateProgramsCounterpartIsSaid(t *testing.T) {
+	ws := t.TempDir()
+	putTree(t, ws, map[string]string{
+		".einsteinOS/port/uint.tsv": "src/program/generate.cpp\tmain\tsrc/driver/generate_cli.cpp\tmain\n",
+		"build/generate_cli":        "elf",
+	})
+	progs := []RateProgram{{Target: "generate_driver", Sources: []string{"src/program/generate.cpp"}}}
+	build := ProcTrace{Processes: []ProcSeen{
+		{Cmdline: "/usr/local/corex/bin/clang++ -std=c++17 -O2 -Iinclude src/driver/generate_cli.cpp -o /tmp/tmp.6BnAJptqyc/generate_cli"},
+		{Cmdline: "clang++ -c src/driver/generate_cli.cpp -o build/obj/generate_cli.o"},
+		{Cmdline: "clang++ -Iinclude src/driver/generate_cli.cpp -o build/generate_cli"},
+		{Cmdline: "clang++ src/other.cpp -o build/other"},
+	}}
+	got := rateBuiltText(ws, progs, build)
+	want := "\nsrc/driver/generate_cli.cpp, the rate program's counterpart, was compiled by build.sh into /tmp/tmp.6BnAJptqyc/generate_cli — not there after build.sh ended, outside the workspace e2e.sh runs in" +
+		"\nsrc/driver/generate_cli.cpp, the rate program's counterpart, was compiled by build.sh into build/generate_cli — there after build.sh ended"
+	if got != want {
+		t.Fatalf("%q", got)
+	}
+	if got := rateBuiltText(ws, progs, ProcTrace{}); got != "\nsrc/driver/generate_cli.cpp, the rate program's counterpart, was compiled by no process of build.sh" {
+		t.Fatalf("%q", got)
+	}
+}
