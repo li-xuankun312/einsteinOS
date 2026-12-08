@@ -31,7 +31,7 @@ func TestThePortsProcessesRunTheModel(t *testing.T) {
 		400:   {"gdn_rec_kernel", "kv_append_q8_kernel"},
 	}
 	gate := func(procs []ProcSeen) (string, string) {
-		br := EvalBenchRun{Bench: EvalBench{File: "e2e.sh"}, Loaders: e2eLoaders(ws, procs, launched, start)}
+		br := EvalBenchRun{Bench: EvalBench{File: "e2e.sh"}, Loaders: e2eLoaders(ws, procs, launched, start, 0)}
 		return e2eLoaderGate(br, perUnit)
 	}
 	// a python running a heredoc reads a shard
@@ -165,5 +165,32 @@ func TestAWeightFileWrittenDuringTheRunIsTheModelsConversion(t *testing.T) {
 	os.Chtimes(conv, old, old)
 	if k, _ := e2eModelGate(br, model); k != "integration_e2e_other_model" {
 		t.Fatalf("a weight file older than the run passed: %q", k)
+	}
+}
+
+// 12/08 15:54:58 e2e.sh's generate_cli, which reads the model's weight files and maps them too,
+// was measured taking in 133.93 GiB of the model's 66.97 GiB
+func TestWhatAProcessTookInIsAtMostTheModelsOwnBytes(t *testing.T) {
+	ws := t.TempDir()
+	model := filepath.Join(t.TempDir(), "Qwen3.6-35B-A3B")
+	os.MkdirAll(model, 0o755)
+	w := filepath.Join(model, "model-00001-of-00001.safetensors")
+	os.WriteFile(w, make([]byte, 4096), 0o644)
+	exe := filepath.Join(ws, "build", "generate_cli")
+	os.MkdirAll(filepath.Dir(exe), 0o755)
+	os.WriteFile(exe, []byte("x"), 0o755)
+	procs := []ProcSeen{{PID: 64250, Exe: exe, Cmdline: exe + " --model /tmp/model", Weights: []string{w},
+		ReadBytes: 4096, MappedWeightBytes: 4096, MappedWeightSize: 4096}}
+	at := time.Now().Add(-time.Minute)
+	launched := map[int][]string{64250: {"q35_attn_bf16_partial_kernel"}}
+	if ls := e2eLoaders(ws, procs, launched, at, 4096); len(ls) != 1 || ls[0].TookBytes != 4096 {
+		t.Fatalf("more of the model than the model holds: %+v", ls)
+	}
+	procs[0].ReadBytes, procs[0].MappedWeightBytes, procs[0].MappedWeightSize = 1024, 512, 512
+	if ls := e2eLoaders(ws, procs, launched, at, 4096); ls[0].TookBytes != 1536 {
+		t.Fatalf("read plus mapped, under the model's bytes: %+v", ls)
+	}
+	if ls := e2eLoaders(ws, procs, launched, at, 0); ls[0].TookBytes != 1536 {
+		t.Fatalf("no model measured: %+v", ls)
 	}
 }

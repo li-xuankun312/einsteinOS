@@ -85,7 +85,7 @@ func evalRunE2E(ws, unitID string) EvalBenchRun {
 	}
 	log.Printf(e2eProcTimesFmt, script, time.Since(started).Round(time.Second), e2eProcTimes(tr.Processes, e2eProcTimesMin))
 	br.ModelBytes = modelBytes(evalModel())
-	br.Loaders = e2eLoaders(ws, tr.Processes, byPID, started)
+	br.Loaders = e2eLoaders(ws, tr.Processes, byPID, started, br.ModelBytes)
 	if logPath != "" {
 		// whose implementation of the model each process ran: the code it read
 		br.Loaders = e2eWithOtherCode(ws, br.Loaders, tr.Processes, e2eCodeFn(logPath), e2eModelNames())

@@ -44,7 +44,9 @@ type E2ELoader struct {
 	// Seconds: how long the watcher saw it running (eval_e2e_rate.go)
 	Seconds float64 `json:"seconds"`
 	// TookBytes: what it took in — the bytes it read plus the most of its weight mappings
-	// resident at once (ProcSeen.ReadBytes + MappedWeightBytes)
+	// resident at once (ProcSeen.ReadBytes + MappedWeightBytes), at most the model's own bytes:
+	// 12/08 15:54:58 generate_cli, which reads the weight files and maps them too, was measured
+	// taking in 133.93 GiB of the model's 66.97 GiB
 	TookBytes int64 `json:"took_bytes,omitempty"`
 	// OtherCode: the code files outside the workspace it read that name the model (another
 	// implementation of it, eval_e2e_other.go) — a process that has any is not the port's;
@@ -73,7 +75,7 @@ const (
 // e2eLoaders: the processes of the run that read weights, launched ported kernels or opened a
 // large file, with what each was; a large file counts as derived when it was written since
 // the run started.
-func e2eLoaders(ws string, procs []ProcSeen, launchedBy map[int][]string, since time.Time) []E2ELoader {
+func e2eLoaders(ws string, procs []ProcSeen, launchedBy map[int][]string, since time.Time, modelBytes int64) []E2ELoader {
 	root, _ := filepath.Abs(ws)
 	var out []E2ELoader
 	for _, p := range procs {
@@ -82,6 +84,9 @@ func e2eLoaders(ws string, procs []ProcSeen, launchedBy map[int][]string, since 
 		}
 		l := E2ELoader{PID: p.PID, Exe: p.Exe, Cmdline: p.Cmdline, Weights: len(p.Weights), WeightFiles: p.Weights,
 			Seconds: p.Last.Sub(p.First).Seconds(), TookBytes: p.ReadBytes + max(p.MappedWeightBytes, p.MappedWeightSize)}
+		if modelBytes > 0 && l.TookBytes > modelBytes {
+			l.TookBytes = modelBytes // it cannot take in more of the model than the model holds
+		}
 		l.Port = (root != "" && strings.HasPrefix(p.Exe, root+"/")) || len(p.WorkspaceLibs) > 0 || len(p.WorkspaceArgs) > 0
 		l.Scripts = p.WorkspaceArgs
 		l.Built = root != "" && strings.HasPrefix(p.Exe, root+"/")

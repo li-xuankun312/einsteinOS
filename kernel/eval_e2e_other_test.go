@@ -39,7 +39,7 @@ func TestAProcessThatReadAnotherImplementationOfTheModelIsNotThePort(t *testing.
 		{PID: 8, Exe: "/usr/bin/python3", Cmdline: "python3 pytools/e2e_infer.py", WorkspaceArgs: []string{"pytools/e2e_infer.py"}, First: now, Last: now.Add(time.Second)},
 		{PID: 9, Exe: "/usr/bin/python3", Cmdline: "python3 pytools/runner.py", WorkspaceArgs: []string{"pytools/runner.py"}, Weights: []string{"m.safetensors"}, First: now, Last: now.Add(9 * time.Second)},
 	}
-	loaders := e2eLoaders(ws, procs, map[int][]string{9: {"k"}}, now)
+	loaders := e2eLoaders(ws, procs, map[int][]string{9: {"k"}}, now, 0)
 	code := map[int][]string{7: {impl, unrelated}, 8: {impl}, 9: {own, unrelated}}
 	loaders = e2eWithOtherCode(ws, loaders, procs, code, []string{"XMoeForCausalLM", "x_moe"})
 	by := map[int]E2ELoader{}
