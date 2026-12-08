@@ -570,7 +570,14 @@ func runUnitVerifyAlone(ws, unitID, gpuUsable string, req UnitRequirements, chan
 
 	// what the build read and wrote, kept before test.sh can change anything it wrote
 	if blog != "" {
-		m := memoFromBuild(ws, key, readProbeLog(blog), res.BuildExit, res.BuildOut, res.Build, res.NoToolchain)
+		bpl := readProbeLog(blog)
+		// the GPU the build itself used: 12/08 13:47:59 to 16:16:14 build.sh ran
+		// build/generate_cli --model /tmp/model for 12.6 to 12.8 s at each of six verifications,
+		// and the line of each said "devices opened []"
+		res.Build.Launches = resolveLaunches(bpl)
+		res.Build.ProbeLoaded = probeLoadedExes(bpl)
+		res.Build.Devices = probeGPUDevices(res.Build.Devices, bpl)
+		m := memoFromBuild(ws, key, bpl, res.BuildExit, res.BuildOut, res.Build, res.NoToolchain)
 		res.BuiltNothing = builtNothing(m, build)
 		if len(m.Inputs) > 0 {
 			if serr := saveBuildMemo(unitID, ws, m); serr == nil {
@@ -971,9 +978,9 @@ func devVerifyOnly(cloneDir, mirror, branch, baseRef, unitID, gpuUsable string, 
 		out.Result = runUnitVerifyWith(fresh, unitID, gpuUsable, req, files, 60*time.Minute, 60*time.Minute)
 	}
 	out.Status = out.Result.Status()
-	log.Printf("dev_verify: unit %s: compile=%s (exit %d) smoke=%s (exit %d) in %s; %s; devices opened %v; kernels launched: %s",
+	log.Printf("dev_verify: unit %s: compile=%s (exit %d) smoke=%s (exit %d) in %s; %s; devices opened %v; kernels launched: %s%s",
 		unitID, out.Result.Compile, out.Result.BuildExit, out.Result.Smoke, out.Result.TestExit, out.Result.Elapsed.Round(time.Second),
-		gateLogText(out.Result), out.Result.Test.Devices, out.Result.Test.LaunchSummaryOr("not measured"))
+		gateLogText(out.Result), out.Result.Test.Devices, out.Result.Test.LaunchSummaryOr("not measured"), buildGPUText(out.Result.Build))
 
 	out.Verified = true
 	return out
@@ -1054,9 +1061,9 @@ func devVerifyExisting(cloneDir, mirror, branch, baseRef, unitID, gpuUsable stri
 	out.Result = runUnitVerifyWith(ws, unitID, gpuUsable, req, prior, 60*time.Minute, 60*time.Minute)
 	out.Status = out.Result.Status()
 	out.Status["existing_code"] = "true"
-	log.Printf("dev_verify: unit %s (existing code): compile=%s (exit %d) smoke=%s (exit %d) in %s; %s; devices opened %v; kernels launched: %s",
+	log.Printf("dev_verify: unit %s (existing code): compile=%s (exit %d) smoke=%s (exit %d) in %s; %s; devices opened %v; kernels launched: %s%s",
 		unitID, out.Result.Compile, out.Result.BuildExit, out.Result.Smoke, out.Result.TestExit, out.Result.Elapsed.Round(time.Second),
-		gateLogText(out.Result), out.Result.Test.Devices, out.Result.Test.LaunchSummaryOr("not measured"))
+		gateLogText(out.Result), out.Result.Test.Devices, out.Result.Test.LaunchSummaryOr("not measured"), buildGPUText(out.Result.Build))
 	if out.Result.Passed() {
 		out.Pushed = baseRef
 	}
@@ -1453,3 +1460,15 @@ func smokeFailLines(out string, max int) string {
 	}
 	return smokeFailHead + b.String() + smokeFailEnd
 }
+
+// buildGPUText: what build.sh itself opened and launched on the GPU, when it opened a device —
+// build.sh compiles, and a program it runs on the model is not test.sh's or e2e.sh's run.
+func buildGPUText(build ProcTrace) string {
+	if len(build.Devices) == 0 {
+		return ""
+	}
+	return fmt.Sprintf(buildGPUFmt, build.Devices, build.LaunchSummaryOr("none named"))
+}
+
+// %[1]v the devices, %[2]s the kernels
+const buildGPUFmt = "; build.sh itself opened %[1]v and launched: %[2]s"

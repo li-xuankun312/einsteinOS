@@ -443,3 +443,21 @@ func TestTheKernelSaysWhereWhatOutlivesTheMachineIsWritten(t *testing.T) {
 		t.Fatal(crashDir())
 	}
 }
+
+// 12/08 13:47:59 to 16:16:14 build.sh ran build/generate_cli --model /tmp/model for 12.6 to
+// 12.8 s at each of six verifications, and every line of them said "devices opened []"
+func TestWhatBuildShItselfOpenedAndLaunchedOnTheGPUIsSaid(t *testing.T) {
+	if got := buildGPUText(ProcTrace{}); got != "" {
+		t.Fatalf("no device opened: %q", got)
+	}
+	build := ProcTrace{Devices: []string{"/dev/iluvatar0", "/dev/iluvatar1"}, ProbeLoaded: []string{"/tmp/v/build/generate_cli"},
+		Launches: []KernelLaunch{{PID: 33868, API: "cudaLaunchKernel", Name: "gdn_step_kernel"}, {PID: 33868, API: "cudaLaunchKernel", Name: "rope_neox_kernel"}}}
+	got := buildGPUText(build)
+	if !strings.HasPrefix(got, "; build.sh itself opened [/dev/iluvatar0 /dev/iluvatar1] and launched: ") ||
+		!strings.Contains(got, "gdn_step_kernel") || !strings.Contains(got, "rope_neox_kernel") {
+		t.Fatalf("%q", got)
+	}
+	if got := buildGPUText(ProcTrace{Devices: []string{"/dev/iluvatar0"}}); !strings.HasSuffix(got, "launched: none named") {
+		t.Fatalf("a device opened and nothing named: %q", got)
+	}
+}
