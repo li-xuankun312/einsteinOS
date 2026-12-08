@@ -100,7 +100,7 @@ func gitFetchRefs(repoDir, ownerRepo string, branches ...string) (missing []stri
 				continue
 			}
 			if useSSH && gitSSHDenied(r.Out) {
-				log.Printf("git_fetch: %s attempt %d/%d (SSH): %s", ownerRepo, attempt, attempts, sshDenialNote())
+				log.Printf("git_fetch: %s attempt %d/%d (SSH): %s", ownerRepo, attempt, attempts, sshDenialNote(r.Out))
 			} else {
 				log.Printf("git_fetch: %s attempt %d/%d (%s) failed (exit %d): %s", ownerRepo, attempt, attempts, transport, r.Code, truncStr(strings.TrimSpace(r.Out), 160))
 			}

@@ -1,6 +1,8 @@
 package kernel
 
 import (
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -75,11 +77,33 @@ func TestARefusalOfAnAcceptedKeyIsReportedAsGitHubSide(t *testing.T) {
 	if !gitSSHDenied("git@github.com: Permission denied (publickey).\nfatal: Could not read from remote repository.") {
 		t.Fatal("must recognise the refusal")
 	}
-	if n := sshDenialNote(); !strings.Contains(n, "not accepted yet") {
+	if n := sshDenialNote(""); !strings.Contains(n, "not accepted yet") {
 		t.Fatalf("never accepted: say so: %s", n)
 	}
 	noteSSHKeyAccepted()
-	if n := sshDenialNote(); !strings.Contains(n, "GitHub-side") {
+	if n := sshDenialNote(""); !strings.Contains(n, "GitHub-side") {
 		t.Fatalf("accepted before: GitHub-side: %s", n)
+	}
+}
+
+// a key ssh left out for its permissions is said to be that, with its mode, not a refusal by GitHub
+func TestAKeySSHLeftOutForItsPermissionsIsSaidToBeThat(t *testing.T) {
+	key := filepath.Join(t.TempDir(), "einsteinos_deploy")
+	if err := os.WriteFile(key, []byte("k"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(key, 0o666); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("EINSTEIN_GIT_SSH_KEY", key)
+	out := "@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@\n@         WARNING: UNPROTECTED PRIVATE KEY FILE!          @\n" +
+		"Permissions 0666 for '" + key + "' are too open.\nThis private key will be ignored.\nLoad key \"" + key + "\": bad permissions\n" +
+		"git@ssh.github.com: Permission denied (publickey).\nfatal: Could not read from remote repository.\n"
+	if !gitSSHDenied(out) {
+		t.Fatal("must recognise the refusal")
+	}
+	n := sshDenialNote(out)
+	if !strings.Contains(n, "0666") || !strings.Contains(n, "chmod 600 "+key) || strings.Contains(n, "GitHub refused") {
+		t.Fatalf("the key's mode and that ssh left it out: %s", n)
 	}
 }

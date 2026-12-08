@@ -151,7 +151,7 @@ func GitCloneOrReuse(ownerRepo, dir string) error {
 			case r.Code != 0:
 				lastErr = fmt.Errorf("fetch exit %d: %s", r.Code, truncStr(r.Out, 200))
 				if useSSH && gitSSHDenied(r.Out) {
-					log.Printf("git_clone_or_reuse: %s attempt %d/%d fetch (SSH): %s", ownerRepo, attempt, attempts, sshDenialNote())
+					log.Printf("git_clone_or_reuse: %s attempt %d/%d fetch (SSH): %s", ownerRepo, attempt, attempts, sshDenialNote(r.Out))
 				} else {
 					log.Printf("git_clone_or_reuse: %s attempt %d/%d fetch (%s) failed (exit %d): %s", ownerRepo, attempt, attempts, transport, r.Code, truncStr(strings.TrimSpace(r.Out), 120))
 				}
@@ -551,7 +551,7 @@ func GitPushRetry(repoDir, ownerRepo, branch string, maxRetry int) error {
 		}
 		if usingSSH && gitSSHDenied(result) {
 			denials++
-			log.Printf("git_push: attempt %d/%d: %s", attempt, maxRetry, sshDenialNote())
+			log.Printf("git_push: attempt %d/%d: %s", attempt, maxRetry, sshDenialNote(result))
 		} else {
 			log.Printf("git_push: attempt %d/%d failed: %s", attempt, maxRetry, truncStr(result, 200))
 		}
