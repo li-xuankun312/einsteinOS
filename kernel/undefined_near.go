@@ -32,6 +32,9 @@ const (
 	undefinedNearLineFmt = "  undefined %[1]s — %[2]s is defined in %[3]s\n"
 	// %[1]s the reference not found
 	undefinedNoneLineFmt = "  undefined %[1]s — no object file of the workspace defines a function of that name\n"
+	// %[1]s the reference not found, %[2]s its last name, %[3]s a definition under that last name
+	// in another scope, %[4]s the object
+	undefinedOtherScopeLineFmt = "  undefined %[1]s — no object file of the workspace defines a function of that name; under the name %[2]s, %[3]s is defined in %[4]s\n"
 )
 
 // funcBaseName: a demangled function's name without its parameters.
@@ -63,7 +66,11 @@ func undefinedRefNear(ws, out string) string {
 	if len(names) == 0 {
 		return ""
 	}
-	defs := objectFuncDefs(ws, func(b string) bool { return want[b] != nil })
+	last := map[string]bool{}
+	for b := range want {
+		last[lastName(b)] = true
+	}
+	defs := objectFuncDefs(ws, func(b string) bool { return want[b] != nil || last[lastName(b)] })
 	if defs == nil {
 		// the build writes its objects outside the workspace: 11/26 02:56:03 the link failed on
 		// baloon::rt::fail and nothing was given, build.sh writing to /tmp/baloon_integration_whole
@@ -77,8 +84,26 @@ func undefinedRefNear(ws, out string) string {
 				break
 			}
 			if len(defs[b]) == 0 {
-				lb.WriteString(fmt.Sprintf(undefinedNoneLineFmt, ref))
-				n++
+				var other []string // definitions under the same last name in another scope
+				for k, ds := range defs {
+					if k != b && lastName(k) == lastName(b) {
+						other = append(other, ds...)
+					}
+				}
+				sort.Strings(other)
+				if len(other) == 0 {
+					lb.WriteString(fmt.Sprintf(undefinedNoneLineFmt, ref))
+					n++
+				}
+				for _, d := range other {
+					if n == undefinedNearMax {
+						break
+					}
+					sym, rest, _ := strings.Cut(d, "\x00")
+					obj, _, _ := strings.Cut(rest, "\x00")
+					lb.WriteString(fmt.Sprintf(undefinedOtherScopeLineFmt, ref, lastName(b), sym, obj))
+					n++
+				}
 				continue
 			}
 			for _, d := range defs[b] {

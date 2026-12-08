@@ -141,3 +141,35 @@ void dense_attend(const QsaArgs& a, void* s) {
 		t.Fatalf("a call or a declaration taken for a definition:\n%s", got)
 	}
 }
+
+// 12/08 10:29 to 11:46 moe_parity.cu's link failed on expert_gu_bf16_launch(unsigned short
+// const*, int const*, float const*, float*, float*, int, int, int, int), and the gate said no
+// object file defines a function of that name, pic_expert_bf16.o defining
+// baloon::pfexp::expert_gu_bf16_launch with ten parameters
+func TestADefinitionUnderTheSameLastNameInAnotherScopeIsGiven(t *testing.T) {
+	if _, err := exec.LookPath("c++"); err != nil {
+		t.Skip("no C++ compiler")
+	}
+	if _, err := exec.LookPath("nm"); err != nil {
+		t.Skip("no nm")
+	}
+	ws := t.TempDir()
+	obj := filepath.Join(ws, "build", ".obj")
+	os.MkdirAll(obj, 0o755)
+	src := filepath.Join(ws, "expert_bf16.cpp")
+	os.WriteFile(src, []byte("namespace baloon { namespace pfexp {\nint expert_gu_bf16_launch(const unsigned short* w, const int* idx, int n) { return w && idx ? n : 0; }\n} }\n"), 0o644)
+	if out, err := exec.Command("c++", "-c", "-o", filepath.Join(obj, "pic_expert_bf16.o"), src).CombinedOutput(); err != nil {
+		t.Fatalf("%v %s", err, out)
+	}
+	out := "moe_parity.cu:(.text.startup+0x255): undefined reference to `expert_gu_bf16_launch(unsigned short const*, int const*, float const*, float*, float*, int, int, int, int)'\n" +
+		"moe_parity.cu:(.text.startup+0x282): undefined reference to `expert_down_bf16_launch(unsigned short const*, int const*, float const*, float*, int, int, int, int)'\n"
+	got := undefinedRefNear(ws, out)
+	for _, want := range []string{
+		"  undefined expert_gu_bf16_launch(unsigned short const*, int const*, float const*, float*, float*, int, int, int, int) — no object file of the workspace defines a function of that name; under the name expert_gu_bf16_launch, baloon::pfexp::expert_gu_bf16_launch(unsigned short const*, int const*, int) is defined in build/.obj/pic_expert_bf16.o\n",
+		"  undefined expert_down_bf16_launch(unsigned short const*, int const*, float const*, float*, int, int, int, int) — no object file of the workspace defines a function of that name\n",
+	} {
+		if !strings.Contains(got, want) {
+			t.Fatalf("lacks %q:\n%s", want, got)
+		}
+	}
+}
