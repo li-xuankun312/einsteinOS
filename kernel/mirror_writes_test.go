@@ -1621,7 +1621,8 @@ func TestWhereBuildShWritesTheLinkThatTookNoObjectOfTheDefiningSourceIsSaid(t *t
 	putTree(t, dir, map[string]string{
 		"src/prefill/expert_bf16.cu": "namespace baloon {\nnamespace pfexp {\ncudaError_t expert_gu_bf16_launch(const uint16_t* w, int n, cudaStream_t s) {\n  return cudaSuccess;\n}\n}  // namespace pfexp\n}  // namespace baloon\n",
 		".einsteinOS/verify/ulinkline/build.sh": "set -e\ncuobj src/prefill/expert_bf16.cu \"$OBJ/pic_expert_bf16.o\"\n" +
-			"link \"$OUT/generate_cli\" $OBJ/generate_cli.o $OBJ/q35_moe.o\n# generate_cli is the runner\n",
+			"link \"$OUT/generate_cli\" $OBJ/generate_cli.o $OBJ/q35_moe.o\n# generate_cli is the runner\n" +
+			"for h in q35_moe.hpp generate_cli.hpp; do echo $h; done\ncuobj src/driver/generate_cli.cpp \"$OBJ/generate_cli.o\"\n",
 	})
 	noteMirrorConv(unit, dir, "8d03ed76-0000-0000", "moe: src/driver/q35_moe.cu")
 	out := "[link] /tmp/v/build/generate_cli\n" +
@@ -1635,7 +1636,7 @@ func TestWhereBuildShWritesTheLinkThatTookNoObjectOfTheDefiningSourceIsSaid(t *t
 	got := linkNotTakenIn(dir, out, build, unit)
 	want := "  expert_gu_bf16_launch: defined in src/prefill/expert_bf16.cu — the link of /tmp/v/build/generate_cli, which failed in q35_moe.o, names no object of it\n" +
 		"    .einsteinOS/verify/ulinkline/build.sh names it at line(s) 3, 4 — "
-	if !strings.Contains(got, want) {
+	if !strings.Contains(got, want) || strings.Contains(got, "3, 4, 5") {
 		t.Fatalf("lacks %q:\n%s", want, got)
 	}
 	if got := linkNotTakenIn(dir, out, build); strings.Contains(got, "names it at line(s)") {

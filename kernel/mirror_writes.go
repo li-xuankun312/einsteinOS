@@ -2270,6 +2270,13 @@ const (
 // the planner gave the part driver — compiling it from its test loop at line 84 and at line 264.
 // Called with u.mu held.
 func (u *mirrorUnit) buildLinesNaming(f string) string {
+	return u.buildLinesNamingAs(f, false)
+}
+
+// buildLinesNamingAs: buildLinesNaming; for a program, the lines naming it and not a file of its
+// name with an extension — 12/08 10:32:37 the lines given as build.sh's naming build/generate_cli
+// began with line 81, `for h in … generate_cli.hpp …`, and the 8 given held no link of it.
+func (u *mirrorUnit) buildLinesNamingAs(f string, program bool) string {
 	build, _ := devVerifyScripts(u.unit)
 	stem := strings.TrimSuffix(path.Base(f), path.Ext(f))
 	if f == build || len(stem) < 4 {
@@ -2279,7 +2286,12 @@ func (u *mirrorUnit) buildLinesNaming(f string) string {
 	if err != nil {
 		return ""
 	}
-	re := regexp.MustCompile(`(^|[^A-Za-z0-9_])` + regexp.QuoteMeta(stem) + `($|[^A-Za-z0-9_])`)
+	after := `($|[^A-Za-z0-9_])`
+	if program {
+		stem = path.Base(f)
+		after = `($|[^A-Za-z0-9_.])`
+	}
+	re := regexp.MustCompile(`(^|[^A-Za-z0-9_])` + regexp.QuoteMeta(stem) + after)
 	var nos []string
 	for i, l := range strings.Split(string(b), "\n") {
 		if re.MatchString(l) {
@@ -2308,7 +2320,7 @@ func buildLinesNamingOf(unitID, f string) string {
 	}
 	u.mu.Lock()
 	defer u.mu.Unlock()
-	return u.buildLinesNaming(f)
+	return u.buildLinesNamingAs(f, true)
 }
 
 func (u *mirrorUnit) compileFile(p string) (file, owner string) {
