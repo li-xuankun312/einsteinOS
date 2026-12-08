@@ -3,6 +3,7 @@ package claudeweb
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"log"
@@ -551,6 +552,7 @@ func (c *Client) readConversation(convID, query, what string) ([]byte, error) {
 		resp.Body.Close()
 		t := bytes.TrimSpace(body)
 		if resp.StatusCode == 200 && len(t) > 0 && (t[0] == '{' || t[0] == '[') {
+			c.notePage(w.org, false)
 			if !bound {
 				c.acc.bind(convID, w.org)
 			}
@@ -566,6 +568,9 @@ func (c *Client) readConversation(convID, query, what string) ([]byte, error) {
 		if resp.StatusCode != 200 && len(t) > 0 && t[0] == '{' {
 			lastErr = fmt.Errorf("%s %s: status %d", what, convID[:min(8, len(convID))], resp.StatusCode)
 			continue
+		}
+		if bound {
+			c.notePage(w.org, true)
 		}
 		lastErr = fmt.Errorf(convNotJSONFmt, what, convID[:min(8, len(convID))], w.org, resp.StatusCode, resp.Header.Get("Content-Type"), start)
 		log.Printf("claudeweb: %v", lastErr)
@@ -848,3 +853,55 @@ func (a *webAccounts) noteAsked(org string) {
 
 // %[1]s the account, %[2]s when it was last asked
 const accountClockSkipLogFmt = "claudeweb: account %[1]s was asked at %[2]s, its quota window running — not asked again to start it"
+
+// pagedAccountAfter: how long an account may answer every read of a conversation in it with a page
+// before it is taken for an account that cannot answer. 12/08 17:26:56 to 20:23:31 account
+// 80008ad8 answered 3679 reads of its five conversations (attn, gdn, weights, driver and the
+// integration's own 970cb233) with a page titled "", not one with JSON; each waited 45 minutes
+// three times, wrote nothing (tools=0), and attn's file src/driver/q35_attn.cu was its alone.
+const pagedAccountAfter = 5 * time.Minute
+
+// pageNow: the clock the page answers are measured on (a test sets it)
+var pageNow = time.Now
+
+// errAccountPaged: the conversation's account has answered every read of it with a page
+var errAccountPaged = errors.New("its account answers every read of it with a page, not JSON")
+
+// %[1]s the conversation, %[2]s its account, %[3]s since when every read was answered with a page
+const accountPagedFmt = "claudeweb: conversation %[1]s: its account %[2]s has answered every read of it with a page, not JSON, for %[3]s — no conversation starts in it for an hour, every model of it counted spent, and this one ends; what it wrote stays downloadable"
+
+// notePage: an account answered a read with a page (paged) or with JSON.
+func (c *Client) notePage(org string, paged bool) {
+	c.pageMu.Lock()
+	defer c.pageMu.Unlock()
+	if !paged {
+		delete(c.pagedSince, org)
+		return
+	}
+	if c.pagedSince == nil {
+		c.pagedSince = map[string]time.Time{}
+	}
+	if _, ok := c.pagedSince[org]; !ok {
+		c.pagedSince[org] = pageNow()
+	}
+}
+
+// accountPaged: when convID's account has answered every read with a page for pagedAccountAfter,
+// it is counted as an organization that cannot receive replies (isOrgRefused) — every model of it
+// spent for orgRefusedFor — and an error ends the conversation; nil otherwise.
+func (c *Client) accountPaged(convID string) error {
+	_, org, _ := c.account(convID)
+	c.pageMu.Lock()
+	since, ok := c.pagedSince[org]
+	c.pageMu.Unlock()
+	if !ok {
+		return nil
+	}
+	d := pageNow().Sub(since)
+	if d < pagedAccountAfter {
+		return nil
+	}
+	c.acc.spend(org, "", pageNow().Add(orgRefusedFor))
+	log.Printf(accountPagedFmt, convID[:min(8, len(convID))], org, d.Round(time.Second))
+	return fmt.Errorf("%w: account %s, %s", errAccountPaged, org, d.Round(time.Second))
+}

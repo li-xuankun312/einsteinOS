@@ -216,6 +216,9 @@ func waitSettled(c recoverClient, convID string, settled func(string) (bool, err
 			cfg.Touch()
 		}
 		ok, terr := settled(convID)
+		if errors.Is(terr, errAccountPaged) {
+			return terr
+		}
 		if terr == nil && ok {
 			if poll > 1 {
 				cfg.Logf("claudeweb: %s settled after %d poll(s) [%s] — Continue sent now", truncate(convID, 8), poll, cfg.Now().Sub(start).Round(time.Second))

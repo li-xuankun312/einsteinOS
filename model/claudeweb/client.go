@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"net/http/httptrace"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"time"
 )
@@ -34,6 +35,8 @@ type Client struct {
 	baseURL    string
 	acc        *webAccounts // the accounts, and the one each conversation is in (accounts.go)
 	httpClient *http.Client
+	pageMu     sync.Mutex
+	pagedSince map[string]time.Time // account → its first page answered to a read, no JSON since (accounts.go)
 }
 
 // NewClient creates a new web API client.

@@ -978,3 +978,64 @@ func TestAnOrganizationThatCannotReceiveRepliesStartsNoConversationForAnHour(t *
 		t.Fatalf("%q", sent)
 	}
 }
+
+// 12/08 17:26:56 to 20:23:31 account 80008ad8 answered every read of five conversations with a page:
+// after pagedAccountAfter of that, no conversation starts in it and the waiting one ends
+func TestAnAccountThatAnswersEveryReadWithAPageStartsNoConversationAndEndsItsOwn(t *testing.T) {
+	old := allAccounts
+	allAccounts = newAccountsState()
+	t.Cleanup(func() { allAccounts = old })
+	now := time.Date(2026, 12, 8, 17, 26, 56, 0, time.UTC)
+	oldNow := pageNow
+	pageNow = func() time.Time { return now }
+	t.Cleanup(func() { pageNow = oldNow })
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.Split(r.URL.Path, "/")[3] == "orgA" {
+			w.Header().Set("Content-Type", "text/html; charset=utf-8")
+			io.WriteString(w, "<html><head><title></title></head></html>")
+			return
+		}
+		io.WriteString(w, `{"uuid":"c1","chat_messages":[]}`)
+	}))
+	defer srv.Close()
+	f := filepath.Join(t.TempDir(), "accounts")
+	os.WriteFile(f, []byte("export CLAUDE_WEB_COOKIE='a=1'\nexport CLAUDE_WEB_ORG_ID='orgA'\nexport CLAUDE_WEB_COOKIE='b=2'\nexport CLAUDE_WEB_ORG_ID='orgB'\n"), 0o600)
+	c := NewClient(ClientConfig{BaseURL: srv.URL, OrgID: "orgA", Cookie: "a=1"})
+	SetAccountsFile(f, "")
+	c.acc.bind("c1", "orgA")
+	if _, err := c.readConversation("c1", "q", "download-eventual"); err == nil || !strings.Contains(err.Error(), "not JSON") {
+		t.Fatalf("a page read as the conversation: %v", err)
+	}
+	now = now.Add(4 * time.Minute)
+	c.readConversation("c1", "q", "download-eventual")
+	if err := c.accountPaged("c1"); err != nil {
+		t.Fatalf("4 minutes of pages: %v", err)
+	}
+	now = now.Add(2 * time.Minute)
+	err := c.accountPaged("c1")
+	if !errors.Is(err, errAccountPaged) || !strings.Contains(err.Error(), "6m0s") {
+		t.Fatalf("6 minutes of pages: %v", err)
+	}
+	allAccounts.mu.Lock()
+	until := allAccounts.byOrg("orgA").spentUntil("claude-sonnet-4-6")
+	allAccounts.mu.Unlock()
+	if d := until.Sub(now); d != orgRefusedFor {
+		t.Fatalf("orgA's every model spent for %v", d)
+	}
+	cfg := recoverCfg{Interval: time.Millisecond, Now: time.Now, Sleep: func(time.Duration) {}, Logf: t.Logf}
+	polls := 0
+	if werr := waitSettled(c, "c1", func(id string) (bool, error) {
+		polls++
+		return false, c.accountPaged(id)
+	}, cfg); !errors.Is(werr, errAccountPaged) || polls != 1 {
+		t.Fatalf("the wait goes on after the account is taken for paged: %v, %d poll(s)", werr, polls)
+	}
+	c.acc.bind("c2", "orgB")
+	if _, err := c.readConversation("c2", "q", "download-eventual"); err != nil {
+		t.Fatal(err)
+	}
+	c.notePage("orgA", false)
+	if err := c.accountPaged("c1"); err != nil {
+		t.Fatalf("a JSON answer of orgA ends its pages: %v", err)
+	}
+}
