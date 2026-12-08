@@ -808,6 +808,20 @@ func noteMirrorPartEnded(unitID, part string) {
 	go wakeMirrorSettle()
 }
 
+// noteMirrorPartStarted: a conversation of part started; the files the planner gave it are its
+// own again (noteMirrorPartEnded is called for a part while it waits in the queue).
+func noteMirrorPartStarted(unitID, part string) {
+	mirrorUnitsMu.Lock()
+	u := mirrorUnits[unitID]
+	mirrorUnitsMu.Unlock()
+	if u == nil || part == "" {
+		return
+	}
+	u.mu.Lock()
+	defer u.mu.Unlock()
+	delete(u.ended, partName(part))
+}
+
 func noteMirrorPartFiles(unitID string, files map[string][]string) {
 	mirrorUnitsMu.Lock()
 	u := mirrorUnits[unitID]

@@ -1643,3 +1643,34 @@ func TestWhereBuildShWritesTheLinkThatTookNoObjectOfTheDefiningSourceIsSaid(t *t
 		t.Fatalf("no unit, a build.sh read:\n%s", got)
 	}
 }
+
+// 12/08 11:33:11 the attention part's conversation ended with an error and waited behind gdn
+// until 13:13; at 12:14:10 the driver part's command on src/driver/q35_attn.cu was undone as
+// attention's. A part waiting to be started again holds its files as an ended part does, and
+// holds them again once a conversation of it starts
+func TestTheFilesOfAPartWaitingToStartAgainAreNotItsAloneUntilItStarts(t *testing.T) {
+	resetMirrorUnits()
+	defer resetMirrorUnits()
+	dir := t.TempDir()
+	f := "src/driver/q35_attn.cu"
+	putTree(t, dir, map[string]string{f: "#include \"qsa_decode_attn.cu\"\n"})
+	noteMirrorConv("uint", dir, "87e0fa1d", "")
+	noteMirrorConv("uint", dir, "ffc44ce5", "driver: y")
+	noteMirrorPartFiles("uint", map[string][]string{"attention": {f}})
+	noteMirrorPartEnded("uint", "attention: the 10 full_attention layers")
+	MirrorCommand("ffc44ce5", func() string {
+		os.WriteFile(filepath.Join(dir, f), []byte("#include \"qsa_decode_attn.cu\"\n// driver\n"), 0o644)
+		return ""
+	})
+	if b, _ := os.ReadFile(filepath.Join(dir, f)); string(b) != "#include \"qsa_decode_attn.cu\"\n// driver\n" {
+		t.Fatalf("waiting to start again, its file was written back: %q", b)
+	}
+	noteMirrorConv("uint", dir, "c377f44b", "attention: the 10 full_attention layers")
+	noteMirrorPartStarted("uint", "attention: the 10 full_attention layers")
+	if out := MirrorCommand("ffc44ce5", func() string {
+		os.WriteFile(filepath.Join(dir, f), []byte("#include \"qsa_decode_attn.cu\"\n// driver\n// again\n"), 0o644)
+		return ""
+	}); !strings.Contains(out, "the file the planner gave attention") {
+		t.Fatalf("started again, its file was not kept: %q", out)
+	}
+}

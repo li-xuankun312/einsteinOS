@@ -860,6 +860,7 @@ func startIntegrationParts(unitID, parent string, parts []string, body string, f
 			return res, false
 		}
 		noteMirrorConv(unitID, mirror, res.Addr, part)
+		noteMirrorPartStarted(unitID, part)
 		prompts[res.Addr] = prompt
 		partLive(unitID, 1)
 		return res, true
@@ -877,6 +878,14 @@ func startIntegrationParts(unitID, parent string, parts []string, body string, f
 		first = append(first, res)
 		running[res.Addr] = part
 		said = append(said, shortID(res.Addr)+" "+part)
+	}
+	// a part waiting in the queue has no conversation running: the files the planner gave it are
+	// the attempt's until one starts. 12/08 11:33:11 the attention part's conversation ended with
+	// an error and was put behind gdn; until c377f44b started for it at 13:13 the driver part's
+	// command on src/driver/q35_attn.cu was undone (12:14:10) as attention's, and the parts
+	// guarded src/qsa_decode_attn.cu against its #include there instead
+	for _, part := range queue {
+		noteMirrorPartEnded(unitID, part)
 	}
 	log.Printf(integrationPartsLogFmt, unitID, len(first), len(parts), shortID(parent), strings.Join(said, "; ")+fmt.Sprintf(integrationPartsQueuedFmt, atOnce, len(queue)))
 	if len(queue) == 0 && len(running) == 0 {
@@ -904,11 +913,13 @@ func startIntegrationParts(unitID, parent string, parts []string, body string, f
 						// native_flash_attn (08:24:42) took the places it waited for
 						forgetSpawn(parent, "work", prompts[addr])
 						queue = append([]string{part}, queue...)
+						noteMirrorPartEnded(unitID, part)
 						log.Printf(integrationPartsRoomFmt, unitID, shortID(addr), partName(part))
 					} else if !retried[part] {
 						retried[part] = true
 						forgetSpawn(parent, "work", prompts[addr])
 						queue = append(queue, part)
+						noteMirrorPartEnded(unitID, part)
 						log.Printf(integrationPartsAgainFmt, unitID, shortID(addr), part, why)
 					} else {
 						log.Printf(integrationPartsGaveUpFmt, unitID, shortID(addr), part, why)
