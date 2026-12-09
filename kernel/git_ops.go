@@ -105,9 +105,9 @@ func gitFetchCmd(dir, ownerRepo string, ssh bool) string {
 	return fmt.Sprintf("%sgit -C %q fetch --progress origin", gitHTTPSEnv(), dir)
 }
 
-// gitSSHFetchFailuresBeforeHTTPS: consecutive SSH fetch failures before this call goes
-// back to HTTPS for the rest of its attempts.
-const gitSSHFetchFailuresBeforeHTTPS = 2
+// gitSSHFetchFailuresBeforeHTTPS: consecutive SSH fetch failures before the next attempts start on
+// HTTPS — the route's own measure (gitRouteSSHFailStreak), which also sends them back to SSH.
+const gitSSHFetchFailuresBeforeHTTPS = gitRouteSSHFailStreak
 
 // GitCloneOrReuse ensures dir is a usable clone of ownerRepo, synced to remote HEAD.
 // If .git exists → fetch + reset. If .git is missing or corrupt → remove residue,
@@ -118,20 +118,14 @@ const gitSSHFetchFailuresBeforeHTTPS = 2
 func GitCloneOrReuse(ownerRepo, dir string) error {
 	attempts := gitNetAttempts()
 	var lastErr error
-	useSSH := gitRouteStartSSH(gitSSHAvailable())
-	sshFails := 0
-	// a failed SSH fetch counts toward going back to HTTPS; an HTTPS one does not
-	sshFailed := func() {
-		gitRouteNote(useSSH, false)
-		if !useSSH {
-			return
-		}
-		if sshFails++; sshFails >= gitSSHFetchFailuresBeforeHTTPS {
-			useSSH = false
-			log.Printf("git_clone_or_reuse: %s %d SSH fetches failed, using HTTPS for the rest", ownerRepo, sshFails)
-		}
-	}
+	sshHere := gitSSHAvailable()
+	useSSH := gitRouteStartSSH(sshHere)
+	// a failed attempt is noted on the route, which says where the next one starts
+	sshFailed := func() { gitRouteNote(useSSH, false) }
 	for attempt := 1; attempt <= attempts; attempt++ {
+		// each attempt starts where the route's measure says, not on HTTPS for the rest of the
+		// call once two SSH fetches failed (gitRouteSwitch)
+		useSSH = gitRouteStartSSH(sshHere)
 		if _, err := os.Stat(dir + "/.git"); err == nil {
 			// .git exists — fetch, then reset locally.
 			// do NOT rm -rf: the local repo is valid, only the network failed.

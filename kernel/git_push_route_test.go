@@ -107,3 +107,36 @@ func TestAKeySSHLeftOutForItsPermissionsIsSaidToBeThat(t *testing.T) {
 		t.Fatalf("the key's mode and that ssh left it out: %s", n)
 	}
 }
+
+// 12/09 02:45:31 git_clone_or_reuse was at attempt 29/30 on HTTPS, "for the rest" of the call after
+// two SSH fetches failed: within one call the attempts go back to SSH after three HTTPS failures
+func TestAFetchThatKeepsFailingOnHTTPSGoesBackToSSHWithinTheCall(t *testing.T) {
+	gitRouteReset()
+	defer gitRouteReset()
+	key := filepath.Join(t.TempDir(), "einsteinos_deploy")
+	os.WriteFile(key, []byte("k"), 0o600)
+	t.Setenv("EINSTEIN_GIT_SSH_KEY", key)
+	dir := t.TempDir()
+	os.MkdirAll(filepath.Join(dir, ".git"), 0o755)
+	old := gitGuardFn
+	defer func() { gitGuardFn = old }()
+	var seq []string
+	gitGuardFn = func(cmd, d string, start, max, stall time.Duration, progress func(time.Duration, string)) gitGuardResult {
+		ssh := strings.Contains(cmd, "GIT_SSH_COMMAND")
+		if ssh {
+			seq = append(seq, "S")
+		} else {
+			seq = append(seq, "H")
+		}
+		if ssh && len(seq) > 5 {
+			return gitGuardResult{Started: true, Code: 0}
+		}
+		return gitGuardResult{Started: false}
+	}
+	if err := GitCloneOrReuse("o/r", dir); err != nil {
+		t.Fatal(err)
+	}
+	if got := strings.Join(seq, ""); got != "SSHHHS" {
+		t.Fatalf("attempts %s, want SSHHHS", got)
+	}
+}

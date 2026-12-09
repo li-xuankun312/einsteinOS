@@ -49,6 +49,12 @@ func gitRouteStartSSH(sshAvailable bool) bool {
 	return !gitRouteNow().Before(gitRoutes.httpsUntil)
 }
 
+// gitRouteSwitch: within one call too, each attempt starts where gitRouteStartSSH says — two SSH
+// failures in a row send the next attempts to HTTPS, three HTTPS failures in a row send them back
+// to SSH. 12/09 02:45:31 git_clone_or_reuse was at attempt 29/30 on HTTPS, having gone to HTTPS
+// "for the rest" of the call after two SSH fetches failed, its HTTPS attempts failing one after
+// another through the proxy and directly, while SSH had synced at 02:07:55 and pushed at 02:08:07.
+
 // gitRouteNote records the outcome of one attempt on one transport.
 func gitRouteNote(ssh, ok bool) {
 	gitRoutes.mu.Lock()

@@ -52,10 +52,12 @@ func gitFetchRefs(repoDir, ownerRepo string, branches ...string) (missing []stri
 			want = append(want, b)
 		}
 	}
-	useSSH := gitRouteStartSSH(gitSSHFn())
-	sshFails := 0
+	sshHere := gitSSHFn()
+	useSSH := gitRouteStartSSH(sshHere)
 	attempts := gitNetAttempts()
 	for attempt := 1; attempt <= attempts && len(want) > 0; attempt++ {
+		// each attempt starts where the route's measure says (gitRouteSwitch)
+		useSSH = gitRouteStartSSH(sshHere)
 		var specs []string
 		for _, b := range want {
 			specs = append(specs, shq(fmt.Sprintf("+refs/heads/%s:refs/remotes/origin/%s", b, b)))
@@ -106,11 +108,6 @@ func gitFetchRefs(repoDir, ownerRepo string, branches ...string) (missing []stri
 			}
 		}
 		gitRouteNote(useSSH, false)
-		if useSSH {
-			if sshFails++; sshFails >= gitSSHFetchFailuresBeforeHTTPS {
-				useSSH = false
-			}
-		}
 	}
 	if len(want) == 0 {
 		return missing, nil
@@ -125,8 +122,8 @@ func gitFetchRefs(repoDir, ownerRepo string, branches ...string) (missing []stri
 // of life; trace lines never parse as "<sha> <ref>". 11/04 08:09:17 a single fixed-60 s
 // ls-remote was killed and dev_adopt skipped the adoption check without retrying.
 func gitLsRemoteHeads(repoDir, ownerRepo string, patterns ...string) (string, error) {
-	useSSH := gitRouteStartSSH(gitSSHFn())
-	sshFails := 0
+	sshHere := gitSSHFn()
+	useSSH := gitRouteStartSSH(sshHere)
 	attempts := gitNetAttempts()
 	var quoted []string
 	for _, p := range patterns {
@@ -154,11 +151,7 @@ func gitLsRemoteHeads(repoDir, ownerRepo string, patterns ...string) (string, er
 		}
 		log.Printf("git_ls_remote: %s attempt %d/%d (%s) failed (started=%v timed_out=%v exit=%d)", ownerRepo, attempt, attempts, transport, r.Started, r.TimedOut, r.Code)
 		gitRouteNote(useSSH, false)
-		if useSSH {
-			if sshFails++; sshFails >= gitSSHFetchFailuresBeforeHTTPS {
-				useSSH = false
-			}
-		}
+		useSSH = gitRouteStartSSH(sshHere) // the next attempt starts where the route's measure says
 	}
 	return "", fmt.Errorf("ls-remote %s: no attempt finished", ownerRepo)
 }
