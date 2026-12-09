@@ -217,8 +217,12 @@ func e2eRowVerdict(unitID, module, kernel string) (bool, string) {
 		}
 		return true, ""
 	}
-	// per layer, the longest module the judge measured that holds module
-	best := map[string]string{}
+	// per layer, the longest module the judge measured that holds module and the port printed a
+	// "hidden:" line for — else the longest the judge measured, which the port is then said not to
+	// have printed. 12/09 03:49:25 the port printed layer0.mlp and not layer0.mlp.experts, and
+	// eleven rows of the experts' groups were refused for the line it had not printed, while the
+	// module holding them was measured
+	best, given := map[string]string{}, map[string]string{}
 	for _, name := range m.Order {
 		layer, rest, ok := strings.Cut(name, ".")
 		if !ok || !strings.HasPrefix(layer, "layer") || strings.HasSuffix(rest, ".in") || rest == "in" {
@@ -228,7 +232,13 @@ func e2eRowVerdict(unitID, module, kernel string) (bool, string) {
 			if len(rest) > len(strings.TrimPrefix(best[layer], layer+".")) {
 				best[layer] = name
 			}
+			if m.Modules[name].Given && len(rest) > len(strings.TrimPrefix(given[layer], layer+".")) {
+				given[layer] = name
+			}
 		}
+	}
+	for layer, name := range given {
+		best[layer] = name
 	}
 	if len(best) == 0 {
 		return false, fmt.Sprintf(e2eRowNoModuleFmt, module, e2eModuleNames(m))

@@ -176,3 +176,26 @@ func TestALayerThePortPrintedNoModuleLineForIsNotMeasured(t *testing.T) {
 		t.Fatalf("a printed layer apart: %v %s", ok, why)
 	}
 }
+
+// 12/09 03:49:25 the port printed layer0.mlp and not layer0.mlp.experts: a row of the experts'
+// groups is judged by the most specific module holding them that the port printed
+func TestARowIsJudgedByTheMostSpecificModuleThePortPrinted(t *testing.T) {
+	e2eMeasuredForTest(t, "u", false, []string{"bf16_moe_gu_kernel"}, nil,
+		[]string{"layer0.mlp.in", "layer0.mlp", "layer0.mlp.experts"},
+		[][3]float64{{0.8907, 0.8911, 1}, {0.02789, 0.0279, 1}, {0.02694, 0, 0}})
+	if ok, why := e2eRowVerdict("u", "mlp.experts.gate_up_proj", "bf16_moe_gu_kernel"); !ok {
+		t.Fatalf("layer0.mlp printed and agreeing: %s", why)
+	}
+	e2eMeasuredForTest(t, "u", false, []string{"bf16_moe_gu_kernel"}, nil,
+		[]string{"layer0.mlp.in", "layer0.mlp", "layer0.mlp.experts"},
+		[][3]float64{{0.8907, 0.8911, 1}, {0.02789, 0.0279, 1}, {0.02694, 0.003, 1}})
+	if ok, why := e2eRowVerdict("u", "mlp.experts.gate_up_proj", "bf16_moe_gu_kernel"); ok || !strings.Contains(why, "layer0.mlp.experts is more than") {
+		t.Fatalf("the experts printed and apart, judged by them: %v %s", ok, why)
+	}
+	e2eMeasuredForTest(t, "u", false, []string{"bf16_moe_gu_kernel"}, nil,
+		[]string{"layer0.mlp.in", "layer0.mlp", "layer0.mlp.experts"},
+		[][3]float64{{0.8907, 0.8911, 1}, {0.02789, 0, 0}, {0.02694, 0, 0}})
+	if ok, why := e2eRowVerdict("u", "mlp.experts.gate_up_proj", "bf16_moe_gu_kernel"); ok || !strings.Contains(why, "line named layer0.mlp.experts") {
+		t.Fatalf("nothing printed, the most specific named: %v %s", ok, why)
+	}
+}
