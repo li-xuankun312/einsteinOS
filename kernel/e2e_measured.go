@@ -1,8 +1,11 @@
 package kernel
 
 import (
+	"encoding/json"
 	"fmt"
 	"math"
+	"os"
+	"path/filepath"
 	"sort"
 	"strconv"
 	"strings"
@@ -51,9 +54,7 @@ func noteE2EMeasure(unitID string, br EvalBenchRun, judged bool, at time.Time) {
 		m.Kernels[symbolBase(k)] = true
 	}
 	if !judged {
-		e2eMeasureMu.Lock()
-		e2eMeasureBy[unitID] = m
-		e2eMeasureMu.Unlock()
+		keepE2EMeasure(unitID, m)
 		return
 	}
 	m.TokensAgree = len(br.GeneratedIDs) > 0 && evalTokensAgreed == len(br.GeneratedIDs)
@@ -95,16 +96,60 @@ func noteE2EMeasure(unitID string, br EvalBenchRun, judged bool, at time.Time) {
 			put(r.Name, r.V)
 		}
 	}
+	keepE2EMeasure(unitID, m)
+}
+
+// e2eMeasureDir: where what a unit's last end-to-end run measured is kept across a restart — the
+// crash directory when one is set, else ~/.einsteinos/e2e_measured. A run is measured at most once
+// in e2ePreviewEvery and only while kernel_unported, kernel_copied or weak_definition alone fail:
+// kept in memory alone, every row of the port's own kernels would be refused after a restart until
+// such a run came again.
+var e2eMeasureDir = func() string {
+	if d := crashDir(); d != "" {
+		return filepath.Join(d, "e2e_measured")
+	}
+	h, err := os.UserHomeDir()
+	if err != nil {
+		return ""
+	}
+	return filepath.Join(h, ".einsteinos", "e2e_measured")
+}
+
+func keepE2EMeasure(unitID string, m e2eMeasure) {
 	e2eMeasureMu.Lock()
 	e2eMeasureBy[unitID] = m
 	e2eMeasureMu.Unlock()
+	d := e2eMeasureDir()
+	if d == "" || os.MkdirAll(d, 0o755) != nil {
+		return
+	}
+	if b, err := json.Marshal(m); err == nil {
+		_ = os.WriteFile(filepath.Join(d, unitID+".json"), b, 0o644)
+	}
 }
 
+// e2eMeasureOf: what the unit's last end-to-end run measured, read back from e2eMeasureDir after a
+// restart.
 func e2eMeasureOf(unitID string) (e2eMeasure, bool) {
 	e2eMeasureMu.Lock()
 	defer e2eMeasureMu.Unlock()
-	m, ok := e2eMeasureBy[unitID]
-	return m, ok
+	if m, ok := e2eMeasureBy[unitID]; ok {
+		return m, true
+	}
+	d := e2eMeasureDir()
+	if d == "" {
+		return e2eMeasure{}, false
+	}
+	b, err := os.ReadFile(filepath.Join(d, unitID+".json"))
+	if err != nil {
+		return e2eMeasure{}, false
+	}
+	var m e2eMeasure
+	if json.Unmarshal(b, &m) != nil || m.Kernels == nil {
+		return e2eMeasure{}, false
+	}
+	e2eMeasureBy[unitID] = m
+	return m, true
 }
 
 // moduleApart: the port's value more than hiddenApartShare from the implementation's, as the

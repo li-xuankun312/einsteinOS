@@ -90,7 +90,10 @@ func TestAnOwnRowCountsForItsKernelByTheModuleMeasured(t *testing.T) {
 func TestWhatAnEndToEndRunMeasuredIsKeptForItsUnit(t *testing.T) {
 	oldA, oldH, oldM := evalTokensAgreed, evalJudgeHidden, evalJudgeModules
 	t.Cleanup(func() { evalTokensAgreed, evalJudgeHidden, evalJudgeModules = oldA, oldH, oldM })
-	t.Cleanup(func() { e2eMeasureMu.Lock(); delete(e2eMeasureBy, "um"); e2eMeasureMu.Unlock() })
+	oldDir := e2eMeasureDir
+	dir := t.TempDir()
+	e2eMeasureDir = func() string { return dir }
+	t.Cleanup(func() { e2eMeasureMu.Lock(); delete(e2eMeasureBy, "um"); e2eMeasureMu.Unlock(); e2eMeasureDir = oldDir })
 	br := EvalBenchRun{Kernels: []string{"q35_attn_kernel", "bf16_moe_gu_kernel"}, GeneratedIDs: []int{198, 16},
 		PortHiddenBy: [][]HiddenValue{{{Key: "0", V: 0.0115}, {Key: "layer0.mlp", V: 0.003325}, {Key: "2", V: 2.206}}}}
 	evalTokensAgreed = 0
@@ -113,6 +116,13 @@ func TestWhatAnEndToEndRunMeasuredIsKeptForItsUnit(t *testing.T) {
 	}
 	if strings.Join(m.Order, " ") != "embed norm.out layer0.mlp.in layer0.mlp" {
 		t.Fatal(m.Order)
+	}
+	// kept across a restart: read back from where it was written
+	e2eMeasureMu.Lock()
+	delete(e2eMeasureBy, "um")
+	e2eMeasureMu.Unlock()
+	if m, ok := e2eMeasureOf("um"); !ok || m.Modules["layer0.mlp"].Port != 0.003325 || !m.Kernels["q35_attn_kernel"] || !m.At.Equal(at) {
+		t.Fatalf("read back: %v %+v", ok, m)
 	}
 	// a run whose tokens were not judged keeps its kernels alone, not the judge's values of another run
 	noteE2EMeasure("um", br, false, at)
