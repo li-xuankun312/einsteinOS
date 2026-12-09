@@ -447,6 +447,19 @@ func dev_from_theorems(pid int64, step *Step) (string, error) {
 	return lastStdout, nil
 }
 
+// accountSpentGoesOn: whether the unit's conversation, which wrote what the mirror holds and ended
+// for its account's spent quota, another account having quota (accountSpentWords), is followed in
+// the same attempt by another — while tries are left. 12/09 09:27:29, 10:06:35 and 14:14:22 the
+// integration conversations 6ba3170b, b66594d4 and cc0356d6 ended so after 5, 9 and 3 rounds;
+// the first two each ended their attempt, judged on the tree as they left it, and the next
+// attempt asked the planner again and began without what they had found.
+func accountSpentGoesOn(stdout string, holdsWork bool, try int) bool {
+	return holdsWork && try < 5 && strings.Contains(stdout, accountSpentWords)
+}
+
+// %[1]s repo, %[2]s unit, %[3]s the conversation, %[4]d the try, %[5]s the last verification's gate
+const accountSpentGoesOnFmt = "dev_from_theorems: %[1]s unit %[2]s: conversation %[3]s ended for its account's quota, another account having quota (try %[4]d/5) — the attempt goes on in another conversation on the same mirror, given the last verification (gate=%[5]q)"
+
 // parkRejectedTree: whether a tree a done line's verification rejected is parked — every
 // verified one: a run stopped before the attempt ends starts the unit again from it.
 func parkRejectedTree(branch, baseRef string, verified bool) bool {
@@ -822,6 +835,15 @@ func (r *devRun) runUnit(unit DevPlanNode, idx, total int) (stdout string, passe
 				log.Printf("dev_from_theorems: %s unit %s: its conversation ended on an API error with nothing written (try %d/5) — not an attempt, starting another", r.repo, unit.ID, try)
 				continue
 			}
+		}
+		// a conversation ended for its account's spent quota, another account having quota, is
+		// not the end of its attempt: another is started in an account with quota on the same
+		// mirror, given the last verification as an attempt's failure is (accountSpentGoesOn)
+		if pre != nil && accountSpentGoesOn(stdout, mirrorHoldsWork(mirror, base), try) {
+			f := parkedTreeFailure(pre.out.Result, parkTarget(r.branch, baseRef, unit.ID), "")
+			log.Printf(accountSpentGoesOnFmt, r.repo, unit.ID, shortID(convID), try, gateOf(pre.out.Result))
+			prompt = r.unitPrompt(unit, idx, total, max(attempt, 2), f, baseRef)
+			continue
 		}
 		break
 	}
