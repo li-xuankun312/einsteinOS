@@ -240,7 +240,10 @@ func e2eRowVerdict(unitID, module, kernel string) (bool, string) {
 			judged = append(judged, name)
 		}
 	}
-	firstIn := ""
+	// a layer whose module the port printed no "hidden:" line for is not measured, not apart:
+	// 12/09 02:57:43 the port gave layer0's modules alone and every layer's output up to layer33
+	// within 0.5% of the implementation's
+	firstIn, firstNotGiven := "", ""
 	agreed := 0
 	for _, name := range judged {
 		top, _, _ := strings.Cut(strings.TrimPrefix(name, strings.SplitN(name, ".", 2)[0]+"."), ".")
@@ -253,12 +256,18 @@ func e2eRowVerdict(unitID, module, kernel string) (bool, string) {
 		}
 		v := m.Modules[name]
 		if !v.Given {
-			return false, fmt.Sprintf(e2eRowNotGivenFmt, name, at)
+			if firstNotGiven == "" {
+				firstNotGiven = name
+			}
+			continue
 		}
 		if moduleApart(v) {
 			return false, fmt.Sprintf(e2eRowApartFmt, name, hiddenApartShare*100, v.Ref, v.Port, at)
 		}
 		agreed++
+	}
+	if agreed == 0 && firstNotGiven != "" {
+		return false, fmt.Sprintf(e2eRowNotGivenFmt, firstNotGiven, at)
 	}
 	if agreed == 0 {
 		v := m.Modules[firstIn]

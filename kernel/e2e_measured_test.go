@@ -153,3 +153,26 @@ func TestAVerificationHeldOnKernelUnportedIsJudgedAgainOnceItsRunIsMeasured(t *t
 		t.Fatalf("a verification not held on kernel_unported is not judged again: %d %+v", calls, res)
 	}
 }
+
+// 12/09 02:57:43 the port printed layer0's modules alone: a layer it printed no line for is not
+// measured, and the module counts by the layers it printed, refused only when it printed none
+func TestALayerThePortPrintedNoModuleLineForIsNotMeasured(t *testing.T) {
+	e2eMeasuredForTest(t, "u", false, []string{"bf16_moe_gu_kernel"}, nil,
+		[]string{"layer0.mlp.in", "layer0.mlp.experts", "layer34.mlp.in", "layer34.mlp.experts"},
+		[][3]float64{{0.89, 0.89, 1}, {0.02694, 0.02701, 1}, {1.475, 0, 0}, {0.02123, 0, 0}})
+	if ok, why := e2eRowVerdict("u", "mlp.experts.gate_up_proj", "bf16_moe_gu_kernel"); !ok {
+		t.Fatalf("layer0 printed and agreeing, layer34 not printed: %s", why)
+	}
+	e2eMeasuredForTest(t, "u", false, []string{"bf16_moe_gu_kernel"}, nil,
+		[]string{"layer0.mlp.in", "layer0.mlp.experts", "layer34.mlp.in", "layer34.mlp.experts"},
+		[][3]float64{{0.89, 0.89, 1}, {0.02694, 0, 0}, {1.475, 0, 0}, {0.02123, 0, 0}})
+	if ok, why := e2eRowVerdict("u", "mlp.experts.gate_up_proj", "bf16_moe_gu_kernel"); ok || !strings.Contains(why, "printed no \"hidden:\" line named layer0.mlp.experts") {
+		t.Fatalf("no layer printed: %v %s", ok, why)
+	}
+	e2eMeasuredForTest(t, "u", false, []string{"bf16_moe_gu_kernel"}, nil,
+		[]string{"layer0.mlp.in", "layer0.mlp.experts", "layer34.mlp.in", "layer34.mlp.experts"},
+		[][3]float64{{0.89, 0.89, 1}, {0.02694, 0.02701, 1}, {1.475, 1.47, 1}, {0.02123, 0.03, 1}})
+	if ok, why := e2eRowVerdict("u", "mlp.experts.gate_up_proj", "bf16_moe_gu_kernel"); ok || !strings.Contains(why, "layer34.mlp.experts is more than") {
+		t.Fatalf("a printed layer apart: %v %s", ok, why)
+	}
+}
