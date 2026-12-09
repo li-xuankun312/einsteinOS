@@ -6,6 +6,60 @@ import (
 	"time"
 )
 
+// e2eMeasuredForTest sets what the unit's last end-to-end run measured: the kernels it launched,
+// whether its tokens agreed, and modules by name with {implementation, port, given}.
+func e2eMeasuredForTest(t *testing.T, unit string, agree bool, kernels []string, _ [][3]float64, names []string, vals [][3]float64) {
+	t.Helper()
+	m := e2eMeasure{At: time.Date(2026, 12, 8, 21, 12, 0, 0, time.Local), Kernels: map[string]bool{}, TokensAgree: agree, Modules: map[string]e2eModule{}}
+	for _, k := range kernels {
+		m.Kernels[k] = true
+	}
+	for i, n := range names {
+		m.Order = append(m.Order, n)
+		m.Modules[n] = e2eModule{Ref: vals[i][0], Port: vals[i][1], Given: vals[i][2] != 0}
+	}
+	e2eMeasureMu.Lock()
+	old, had := e2eMeasureBy[unit]
+	e2eMeasureBy[unit] = m
+	e2eMeasureMu.Unlock()
+	t.Cleanup(func() {
+		e2eMeasureMu.Lock()
+		defer e2eMeasureMu.Unlock()
+		if had {
+			e2eMeasureBy[unit] = old
+		} else {
+			delete(e2eMeasureBy, unit)
+		}
+	})
+}
+
+// 12/08 1140: layer0.post_attention_layernorm agreed (0.8907/0.8911) and layer0.mlp did not
+// (0.02789/0.003325); attention modules after it take an input already apart. A row is judged by
+// the module of its group or of own:<module>, in each layer whose input agrees.
+func TestARowOfThePortsOwnKernelIsJudgedByItsModule(t *testing.T) {
+	e2eMeasuredForTest(t, "u", false, []string{"q35_kv_append_bf16_kernel", "bf16_moe_gu_kernel", "q35_rope_kernel"}, nil,
+		[]string{"embed", "layer0.post_attention_layernorm.in", "layer0.post_attention_layernorm", "layer0.mlp.in", "layer0.mlp", "layer0.mlp.experts", "layer3.self_attn.in", "layer3.self_attn"},
+		[][3]float64{{0.0115, 0.0115, 1}, {0.03, 0.03, 1}, {0.8907, 0.8911, 1}, {0.8907, 0.8911, 1}, {0.02789, 0.003325, 1}, {0.02694, 0.003, 1}, {0.5, 0.9, 1}, {0.2, 0.7, 1}})
+	if ok, why := e2eRowVerdict("u", "self_attn.k_proj.weight", "q35_kv_append_bf16_kernel"); ok || !strings.Contains(why, "every self_attn.k_proj.weight the judge measured takes an input already apart, first layer3.self_attn.in") {
+		t.Fatalf("attention after an MoE apart: %v %s", ok, why)
+	}
+	if ok, why := e2eRowVerdict("u", "mlp.experts", "bf16_moe_gu_kernel"); ok || !strings.Contains(why, "layer0.mlp.experts is more than") {
+		t.Fatalf("the experts apart: %v %s", ok, why)
+	}
+	if ok, why := e2eRowVerdict("u", "post_attention_layernorm", "q35_rope_kernel"); !ok {
+		t.Fatalf("a module that agrees: %s", why)
+	}
+	if ok, why := e2eRowVerdict("u", "embed", "nope_kernel"); ok || !strings.Contains(why, "nope_kernel not among them") {
+		t.Fatalf("a kernel not launched: %v %s", ok, why)
+	}
+	if ok, why := e2eRowVerdict("u", "linear_attn", "q35_rope_kernel"); ok || !strings.Contains(why, "the judge measured no module linear_attn") || !strings.Contains(why, "mlp.experts") {
+		t.Fatalf("a module the judge did not measure: %v %s", ok, why)
+	}
+	if groupModule("model.language_model.layers.{i}.self_attn.k_proj.weight") != "self_attn.k_proj.weight" || groupModule("model.language_model.embed_tokens.weight") != "embed" || groupModule("model.language_model.norm.weight") != "norm.out" {
+		t.Fatal("groupModule")
+	}
+}
+
 // what a judged run measured is kept for the unit: the kernels, the tokens, and each module at
 // the position the first token apart is ranked from beside the port's "hidden:" line of that name
 func TestWhatAnEndToEndRunMeasuredIsKeptForItsUnit(t *testing.T) {

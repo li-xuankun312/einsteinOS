@@ -785,6 +785,7 @@ func TestAnOpOnTheTextPathWhoseKernelCannotRead16BitIsAMissingLine(t *testing.T)
 // the same day's deadlock, through the gate: once the BF16 expert group's op line is read as a
 // missing line, the unit's missing:<group> row for the kernel it wrote to read that group counts
 func TestAMissingRowCountsForAGroupWhoseOpKernelCannotRead16Bit(t *testing.T) {
+	e2eMeasuredForTest(t, "uint", true, []string{"moe_down_bf16_kernel"}, nil, nil, nil)
 	ws := t.TempDir()
 	putTree(t, ws, map[string]string{
 		".einsteinOS/port/u12.tsv":  "src/kernels/cuda/s2.cu\tdown_grouped_kernel\tsrc/cu/s2.cu\tdown_grouped_kernel\n",

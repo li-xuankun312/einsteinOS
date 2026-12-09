@@ -1,7 +1,11 @@
 package kernel
 
 import (
+	"fmt"
+	"math"
+	"sort"
 	"strconv"
+	"strings"
 	"sync"
 	"time"
 )
@@ -101,4 +105,142 @@ func e2eMeasureOf(unitID string) (e2eMeasure, bool) {
 	defer e2eMeasureMu.Unlock()
 	m, ok := e2eMeasureBy[unitID]
 	return m, ok
+}
+
+// moduleApart: the port's value more than hiddenApartShare from the implementation's, as the
+// judge's own comparison reads it (hiddenText, modulesText).
+func moduleApart(v e2eModule) bool {
+	return !v.Given || math.Abs(v.Port-v.Ref) > hiddenApartShare*math.Abs(v.Ref) && math.Abs(v.Port-v.Ref) > 1e-6
+}
+
+// groupModule: the module of the implementation a tensor group of the model's text path belongs to,
+// as the judge names its modules without the layer — model.language_model.layers.{i}.self_attn.k_proj.weight
+// is self_attn.k_proj.weight, embed_tokens is embed, the last norm norm.out — "" for any other.
+func groupModule(group string) string {
+	if i := strings.Index(group, "layers.{i}."); i >= 0 {
+		return group[i+len("layers.{i}."):]
+	}
+	if strings.Contains(group, "embed_tokens") {
+		return "embed"
+	}
+	if strings.HasSuffix(group, "norm.weight") && !strings.Contains(group, "layers") {
+		return "norm.out"
+	}
+	return ""
+}
+
+const (
+	// %[1]s the kernel, %[2]s when the run was measured, %[3]d the kernels it launched
+	e2eRowNotRunFmt      = " (no end-to-end run of the unit has been measured since the kernel started, so nothing measured whether its runner launches %[1]s)"
+	e2eRowNotLaunchedFmt = " (the end-to-end run measured at %[2]s launched %[3]d distinct kernel(s), %[1]s not among them)"
+	// %[1]s the module, %[2]s the modules the judge measured
+	e2eRowNoModuleFmt = " (the judge measured no module %[1]s of the implementation; it measured %[2]s)"
+	// %[1]s the module's name, %[2]s the run's time
+	e2eRowNotGivenFmt = " (the run measured at %[2]s printed no \"hidden:\" line named %[1]s, the judge's value for which is what this row is judged by)"
+	// %[1]s the module, %[2]g the share, %[3].4g the implementation, %[4].4g the port, %[5]s the run's time
+	e2eRowApartFmt = " (at the run measured at %[5]s %[1]s is more than %[2]g%% apart: the implementation %.4[3]g, the port %.4[4]g)"
+	// %[1]s the module, %[2]s the first input apart, %[3].4g its implementation value, %[4].4g the port's
+	e2eRowInputApartFmt = " (every %[1]s the judge measured takes an input already apart, first %[2]s, the implementation %.4[3]g, the port %.4[4]g — the module is judged once what goes into it agrees)"
+)
+
+// e2eRowVerdict: whether a row naming kernel, of the port's own, for module (the judge's name
+// without the layer, or a tensor group's: groupModule) counts by the unit's last measured
+// end-to-end run — the run's processes launched the kernel, and either the run's tokens are what
+// the model's implementation generates, or the module, in every layer whose input agreed, gives
+// what the implementation's gives — and, when it does not, why, measured.
+func e2eRowVerdict(unitID, module, kernel string) (bool, string) {
+	m, ok := e2eMeasureOf(unitID)
+	if !ok {
+		return false, fmt.Sprintf(e2eRowNotRunFmt, kernel)
+	}
+	at := m.At.Format("15:04:05")
+	if !m.Kernels[symbolBase(kernel)] {
+		return false, fmt.Sprintf(e2eRowNotLaunchedFmt, kernel, at, len(m.Kernels))
+	}
+	if m.TokensAgree {
+		return true, ""
+	}
+	if module == "embed" || module == "norm.out" {
+		v, ok := m.Modules[module]
+		switch {
+		case !ok:
+			return false, fmt.Sprintf(e2eRowNoModuleFmt, module, e2eModuleNames(m))
+		case !v.Given:
+			return false, fmt.Sprintf(e2eRowNotGivenFmt, module, at)
+		case moduleApart(v):
+			return false, fmt.Sprintf(e2eRowApartFmt, module, hiddenApartShare*100, v.Ref, v.Port, at)
+		}
+		return true, ""
+	}
+	// per layer, the longest module the judge measured that holds module
+	best := map[string]string{}
+	for _, name := range m.Order {
+		layer, rest, ok := strings.Cut(name, ".")
+		if !ok || !strings.HasPrefix(layer, "layer") || strings.HasSuffix(rest, ".in") || rest == "in" {
+			continue
+		}
+		if module == rest || strings.HasPrefix(module, rest+".") {
+			if len(rest) > len(strings.TrimPrefix(best[layer], layer+".")) {
+				best[layer] = name
+			}
+		}
+	}
+	if len(best) == 0 {
+		return false, fmt.Sprintf(e2eRowNoModuleFmt, module, e2eModuleNames(m))
+	}
+	var judged []string
+	for _, name := range m.Order {
+		layer, _, _ := strings.Cut(name, ".")
+		if best[layer] == name {
+			judged = append(judged, name)
+		}
+	}
+	firstIn := ""
+	agreed := 0
+	for _, name := range judged {
+		top, _, _ := strings.Cut(strings.TrimPrefix(name, strings.SplitN(name, ".", 2)[0]+"."), ".")
+		in := strings.SplitN(name, ".", 2)[0] + "." + top + ".in"
+		if v, ok := m.Modules[in]; ok && v.Given && moduleApart(v) {
+			if firstIn == "" {
+				firstIn = in
+			}
+			continue
+		}
+		v := m.Modules[name]
+		if !v.Given {
+			return false, fmt.Sprintf(e2eRowNotGivenFmt, name, at)
+		}
+		if moduleApart(v) {
+			return false, fmt.Sprintf(e2eRowApartFmt, name, hiddenApartShare*100, v.Ref, v.Port, at)
+		}
+		agreed++
+	}
+	if agreed == 0 {
+		v := m.Modules[firstIn]
+		return false, fmt.Sprintf(e2eRowInputApartFmt, module, firstIn, v.Ref, v.Port)
+	}
+	return true, ""
+}
+
+// e2eModuleNames: the modules the judge measured, the layer taken off, each once.
+func e2eModuleNames(m e2eMeasure) string {
+	seen := map[string]bool{}
+	for _, name := range m.Order {
+		if layer, rest, ok := strings.Cut(name, "."); ok && strings.HasPrefix(layer, "layer") {
+			if !strings.HasSuffix(rest, ".in") {
+				seen[rest] = true
+			}
+			continue
+		}
+		seen[name] = true
+	}
+	out := make([]string, 0, len(seen))
+	for k := range seen {
+		out = append(out, k)
+	}
+	sort.Strings(out)
+	if len(out) == 0 {
+		return "none"
+	}
+	return strings.Join(out, ", ")
 }

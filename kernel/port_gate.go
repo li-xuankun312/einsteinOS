@@ -188,8 +188,7 @@ const (
 	// and the conversation was shown 8000 of them
 	portMissingOffFmt = " (the planner's missing lines give this group, and it is off the model's text path, where no part is started)"
 	// %[1]s the group's own name, %[2]s the kernel's file
-	portMissingUnnamedFmt = " (%[1]s, the group's own name, is in neither %[2]s nor any file naming the kernel, comments aside)"
-	portMissingGroupsFmt  = " (no missing line of the planner's names this group; its %[1]d missing line(s) name the groups given after the rows)"
+	portMissingGroupsFmt = " (no missing line of the planner's names this group; its %[1]d missing line(s) name the groups given after the rows)"
 	// %[1]s the file, %[2]s the rows counting for it
 	portRowCountsFmt = "; column 2 is the reference's function another unit's port map ports as a kernel — the reference kernels the units ported into %[1]s are given after the rows"
 	// %[1]s the file, %[2]s the missing prefix
@@ -535,7 +534,6 @@ func integrationPortRows(ws, unitID string, pm map[string]portEntry) (map[string
 		kernels[e.file][symbolBase(e.name)] = true
 	}
 	var refused []string
-	var named map[string]string // source file -> its text, comments aside (groupNamedFor)
 	for _, e := range pm {
 		switch {
 		case strings.HasPrefix(e.refFile, integrationMissingPrefix):
@@ -548,14 +546,15 @@ func integrationPortRows(ws, unitID string, pm map[string]portEntry) (map[string
 				// written under groups of the vision encoder
 				refused = append(refused, e.refFile+" → "+e.file+" "+e.name+portMissingOffFmt)
 			case missing[g]:
-				if name, ok := groupNamedFor(ws, g, e.file, e.name, &named); !ok {
-					// the group read where the kernel is: 12/01 02:10 the map held
-					// missing:model.language_model.embed_tokens.weight for qsa_mrope_step_kernel,
-					// qsa_bf16_qk_norm_kernel and qsa_kv_append_kernel of qsa_bf16_layer.cu and
-					// missing:…mlp.shared_expert.gate_proj.weight for gdn_ssm_norm_bf16w_kernel of
-					// gdn_bf16_layer.cu, eleven rows each counting for a kernel no file of which
-					// names its group
-					refused = append(refused, e.refFile+" → "+e.file+" "+e.name+fmt.Sprintf(portMissingUnnamedFmt, name, e.file))
+				// the group's module measured, not its name read where the kernel is: 12/08 18:56
+				// to 21:40 missing:…self_attn.k_proj.weight → q35_kv_append_bf16_kernel and six rows
+				// like it counted only by k_proj in the arguments of the kernel's launch, a kernel
+				// reading the K already computed, and the conversation looked for a way to have the
+				// name written there; the row counts when the end-to-end runner launched the kernel
+				// and the module the group belongs to gives what the implementation's gives
+				// (e2e_measured.go)
+				if ok, why := e2eRowVerdict(unitID, groupModule(g), e.name); !ok {
+					refused = append(refused, e.refFile+" → "+e.file+" "+e.name+why)
 					break
 				}
 				count(e)
@@ -1567,132 +1566,14 @@ func writeVerifiedMapsTo(clone, branch, ws, dir, unitID string) int {
 	return n
 }
 
-// groupOwnName: a tensor group's own name — its last name that is not weight or bias
-// (embed_tokens of model.language_model.embed_tokens.weight, down_proj of
-// ….mlp.shared_expert.down_proj.weight).
-func groupOwnName(group string) string {
-	parts := strings.Split(group, ".")
-	for i := len(parts) - 1; i >= 0; i-- {
-		switch parts[i] {
-		case "weight", "bias", "{i}", "":
-			continue
-		}
-		return parts[i]
-	}
-	return ""
-}
-
 // portSourceExt: the files whose text groupNamedFor reads.
 var portSourceExt = map[string]bool{".cu": true, ".cuh": true, ".cpp": true, ".cc": true, ".c": true, ".hpp": true, ".h": true}
-
-// groupNamedFor: whether the group's own name is given to the kernel — in the arguments of a
-// launch or call of it, or of a call of a function launching it, comments and strings aside. named caches each
-// source file's text across the rows of one map; it is filled at the first call. A kernel's file
-// that is no readable source is not judged. It returns the own name looked for.
-func groupNamedFor(ws, group, file, kernel string, named *map[string]string) (string, bool) {
-	own := groupOwnName(group)
-	if own == "" {
-		return own, true
-	}
-	if *named == nil {
-		*named = map[string]string{}
-		filepath.WalkDir(ws, func(p string, d fs.DirEntry, err error) error {
-			if err != nil {
-				return nil
-			}
-			if d.IsDir() {
-				if n := d.Name(); n == ".git" || n == "build" || n == "node_modules" {
-					return filepath.SkipDir
-				}
-				return nil
-			}
-			if !portSourceExt[filepath.Ext(p)] {
-				return nil
-			}
-			if info, err := d.Info(); err != nil || info.Size() > mirrorKeepMax {
-				return nil
-			}
-			b, err := os.ReadFile(p)
-			if err != nil {
-				return nil
-			}
-			rel, _ := filepath.Rel(ws, p)
-			(*named)[filepath.ToSlash(rel)] = stripCComments(string(b))
-			return nil
-		})
-	}
-	if _, has := (*named)[file]; !has {
-		return own, true // a file that cannot be read is not judged here
-	}
-	// the group's own name given to the kernel: in the arguments of a launch or call of it, or of
-	// a call of a function that launches it — not anywhere in a file. 12/01 11:56:45 the unit's
-	// conversation, "Add non-comment code tokens containing the own name", wrote
-	// static constexpr int _pk_cov_down_proj = 0; into src/kernels/gpu/moe_bf16_layer.cu and six
-	// other files, names used nowhere
-	return own, groupInCallArgs(*named, symbolBase(kernel), own, 1)
-}
 
 var (
 	// a function definition: its name, its parameters, the opening brace
 	funcDefRe = regexp.MustCompile(`\b([A-Za-z_]\w*)\s*\([^;{}]*\)\s*(?:const\s*)?(?:noexcept\s*)?\{`)
 	notFunc   = map[string]bool{"if": true, "for": true, "while": true, "switch": true, "catch": true, "return": true, "sizeof": true}
 )
-
-// groupInCallArgs: whether own is in the arguments of a launch (callee<<<…>>>(…)) or call
-// (callee(…)) of callee in the source texts (comments and strings already out), or — depth more
-// levels up — in the arguments of a call of a function whose body launches or calls it. A
-// definition or declaration of callee is no call.
-func groupInCallArgs(texts map[string]string, callee, own string, depth int) bool {
-	callRe := regexp.MustCompile(`\b` + regexp.QuoteMeta(callee) + `\s*(?:<<<[^;]*?>>>)?\s*\(`)
-	for _, t := range texts {
-		for _, m := range callRe.FindAllStringIndex(t, -1) {
-			if callIsDeclaration(t, m[0]) {
-				continue
-			}
-			open := m[1] - 1
-			close := matchParen(t, open)
-			if close < 0 {
-				continue
-			}
-			if after := strings.TrimLeft(t[close+1:], " \t\r\n"); strings.HasPrefix(after, "{") {
-				continue // a definition
-			}
-			if strings.Contains(t[open+1:close], own) {
-				return true
-			}
-			if depth > 0 {
-				if f := enclosingFunc(t, m[0]); f != "" && f != callee && groupInCallArgs(texts, f, own, depth-1) {
-					return true
-				}
-			}
-		}
-	}
-	return false
-}
-
-// callIsDeclaration: whether the name at i is declared there (a type or qualifier before it), not
-// called.
-func callIsDeclaration(t string, i int) bool {
-	j := i - 1
-	for j >= 0 && (t[j] == ' ' || t[j] == '\t') {
-		j--
-	}
-	if j < 0 {
-		return false
-	}
-	c := t[j]
-	if c == '*' || c == '&' {
-		return true
-	}
-	if c == '_' || (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') {
-		k := j
-		for k >= 0 && (t[k] == '_' || (t[k] >= 'a' && t[k] <= 'z') || (t[k] >= 'A' && t[k] <= 'Z') || (t[k] >= '0' && t[k] <= '9')) {
-			k--
-		}
-		return t[k+1:j+1] != "return"
-	}
-	return false
-}
 
 // matchParen: the index of the parenthesis closing the one at open, -1 if none.
 func matchParen(t string, open int) int {
@@ -1709,17 +1590,6 @@ func matchParen(t string, open int) int {
 		}
 	}
 	return -1
-}
-
-// enclosingFunc: the name of the last function defined before i in t ("" if none).
-func enclosingFunc(t string, i int) string {
-	name := ""
-	for _, m := range funcDefRe.FindAllStringSubmatchIndex(t[:i], -1) {
-		if n := t[m[2]:m[3]]; !notFunc[n] {
-			name = n
-		}
-	}
-	return name
 }
 
 // %[1]s the copy's file, %[2]s the copy, %[3]s where it is launched, %[4]s the unit, %[5]s the
@@ -1740,6 +1610,17 @@ const kernelCopiedNowhere = "nowhere in the workspace's sources"
 const kernelCopiedByNone = "by no function of its file"
 
 var kernelCopiedFullLineRe = regexp.MustCompile(`^\s+(\S+) (\S+) — (\S+) ports it into (\S+), both taking \(.*?\)(?: — its body that of (\S+))?$`)
+
+// enclosingFunc: the name of the last function defined before i in t ("" if none).
+func enclosingFunc(t string, i int) string {
+	name := ""
+	for _, m := range funcDefRe.FindAllStringSubmatchIndex(t[:i], -1) {
+		if n := t[m[2]:m[3]]; !notFunc[n] {
+			name = n
+		}
+	}
+	return name
+}
 
 // copiedKernelSet: the kernels the lines of kernel_copied hold, each as "<file>\t<name>".
 func copiedKernelSet(copied []string) map[string]bool {

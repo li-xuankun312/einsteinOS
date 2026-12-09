@@ -5,7 +5,6 @@ import (
 	"os"
 	"os/exec"
 	"path"
-	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -28,6 +27,7 @@ func TestTheIntegrationUnitsPortRowsAreChecked(t *testing.T) {
 	integrationAnswersMu.Lock()
 	integrationAnswers["uint"] = IntegrationModelPlan{Ops: []IntegrationOp{{Group: "model.language_model.layers.{i}.linear_attn.conv1d.weight", What: "depthwise conv1d"}}}
 	integrationAnswersMu.Unlock()
+	e2eMeasuredForTest(t, "uint", true, []string{"gdn_bf16_conv_step_kernel", "patch_kernel"}, nil, nil, nil)
 	defer func() { integrationAnswersMu.Lock(); delete(integrationAnswers, "uint"); integrationAnswersMu.Unlock() }()
 	files, refused := integrationPortFiles(ws, "uint", readPortMap(ws, "uint"))
 	if !files["src/kernels/gpu/gdn_conv.cu"] || !files["src/kernels/gpu/rms_bf16.cu"] || files["src/kernels/gpu/gdn_layer.cu"] || files["src/kernels/gpu/vis.cu"] {
@@ -188,6 +188,7 @@ func TestARefusedMissingRowIsGivenThePlannersGroups(t *testing.T) {
 		"src/ix_router_top10_wave.cu": "__global__ void router_top10_wave_kernel(float* x) {}\n",
 		"src/ix_moe.cu":               "__global__ void moe_kernel(const float* w, float* x) {}\nvoid moe(L& l) { moe_kernel<<<1, 1>>>(l.gate_up_proj, l.x); }\n",
 	})
+	e2eMeasuredForTest(t, "uint", true, []string{"moe_kernel", "router_top10_wave_kernel"}, nil, nil, nil)
 	files, refused := integrationPortFiles(ws, "uint", readPortMap(ws, "uint"))
 	if !files["src/ix_moe.cu"] {
 		t.Fatalf("a row naming a group of the planner did not count: %v", files)
@@ -458,6 +459,7 @@ func TestAMissingRowOffTheTextPathDoesNotCount(t *testing.T) {
 		".einsteinOS/port/uint.tsv": "missing:model.visual.blocks.{i}.attn.qkv.weight\trouter_top10_wave_kernel\tsrc/ix_router_top10_wave.cu\trouter_top10_wave_kernel\n" +
 			"missing:model.language_model.layers.{i}.linear_attn.conv1d.weight\tgdn\tsrc/ix_gdn.cu\tgdn_conv_kernel\n",
 	})
+	e2eMeasuredForTest(t, "uint", true, []string{"gdn_conv_kernel", "router_top10_wave_kernel"}, nil, nil, nil)
 	files, refused := integrationPortFiles(ws, "uint", readPortMap(ws, "uint"))
 	if files["src/ix_router_top10_wave.cu"] || !files["src/ix_gdn.cu"] {
 		t.Fatalf("counted: %v", files)
@@ -1038,11 +1040,11 @@ func TestOtherUnitsMapsAreWrittenAsTheDevBranchHoldsThem(t *testing.T) {
 	}
 }
 
-// 12/01 02:10 the map held missing:model.language_model.embed_tokens.weight for three kernels of
-// qsa_bf16_layer.cu and missing:…shared_expert.gate_proj.weight for gdn_ssm_norm_bf16w_kernel of
-// gdn_bf16_layer.cu: a missing:<group> row counts only where its group's own name is read — in
-// the kernel's file, or in a file naming the kernel, comments aside
-func TestAMissingRowCountsOnlyWhereItsGroupIsNamed(t *testing.T) {
+// 12/08 18:56 to 21:40 the rows missing:…self_attn.k_proj.weight → q35_kv_append_bf16_kernel and six
+// like them counted only by k_proj written in the kernel's launch: a missing:<group> row counts by
+// the unit's last measured end-to-end run — its kernel launched, its group's module giving what the
+// implementation's gives — and by no name written in any file
+func TestAMissingRowCountsByTheRunsMeasureNotByWhereItsGroupIsNamed(t *testing.T) {
 	defer delete(integrationAnswers, "uint")
 	integrationAnswers["uint"] = IntegrationModelPlan{Ops: []IntegrationOp{
 		{Group: "model.language_model.embed_tokens.weight", What: "embedding"},
@@ -1054,20 +1056,25 @@ func TestAMissingRowCountsOnlyWhereItsGroupIsNamed(t *testing.T) {
 		".einsteinOS/port/uint.tsv": "missing:model.language_model.embed_tokens.weight\tqsa_mrope_step\tsrc/kernels/gpu/qsa_bf16_layer.cu\tqsa_mrope_step_kernel\n" +
 			"missing:model.language_model.layers.{i}.mlp.shared_expert.gate_proj.weight\tgdn_ssm_norm_bf16w\tsrc/kernels/gpu/gdn_bf16_layer.cu\tgdn_ssm_norm_bf16w_kernel\n" +
 			"missing:model.language_model.layers.{i}.mlp.shared_expert.down_proj.weight\trows_dot\tsrc/kernels/gpu/shared_expert_k.cu\trows_dot_kernel\n",
-		"src/kernels/gpu/qsa_bf16_layer.cu":  "// embed_tokens is read by the loader\n__global__ void qsa_mrope_step_kernel(float* q) {}\n",
+		"src/kernels/gpu/qsa_bf16_layer.cu":  "__global__ void qsa_mrope_step_kernel(float* q) {}\n",
 		"src/kernels/gpu/gdn_bf16_layer.cu":  "__global__ void gdn_ssm_norm_bf16w_kernel(float* x) {}\n",
-		"src/kernels/gpu/shared_expert_k.cu": "__global__ void rows_dot_kernel(const uint16_t* w, float* y) {}\n",
-		"src/core/layer.cpp":                 "void shared(L& l) { rows_dot_kernel<<<1, 1>>>(l.w.down_proj, l.y); }\n",
+		"src/kernels/gpu/shared_expert_k.cu": "__global__ void rows_dot_kernel(const uint16_t* w, float* y) {}\nvoid shared(L& l) { rows_dot_kernel<<<1, 1>>>(l.w.down_proj, l.y); }\n",
 	})
-	// 11:56:45 a name used nowhere, written into the kernel's file, is no tensor given to it
-	os.WriteFile(filepath.Join(ws, "src/kernels/gpu/gdn_bf16_layer.cu"), []byte("__global__ void gdn_ssm_norm_bf16w_kernel(float* x) {}\nstatic constexpr int _pk_cov_gate_proj = 0;\n"), 0o644)
 	files, refused := integrationPortFiles(ws, "uint", readPortMap(ws, "uint"))
-	if !files["src/kernels/gpu/shared_expert_k.cu"] || files["src/kernels/gpu/qsa_bf16_layer.cu"] || files["src/kernels/gpu/gdn_bf16_layer.cu"] {
+	if len(files) != 0 || !strings.Contains(strings.Join(refused, "\n"), "no end-to-end run of the unit has been measured") {
+		t.Fatalf("counted with no run measured: %v %v", files, refused)
+	}
+	e2eMeasuredForTest(t, "uint", false, []string{"qsa_mrope_step_kernel", "rows_dot_kernel"}, [][3]float64{}, []string{
+		"embed", "layer0.mlp.in", "layer0.mlp", "layer0.mlp.shared_expert", "layer1.mlp.in", "layer1.mlp.shared_expert"},
+		[][3]float64{{0.0115, 0.0115, 1}, {0.89, 0.89, 1}, {0.0279, 0.0033, 1}, {0.0687, 0.0081, 1}, {0.5, 0.9, 1}, {0.07, 0.3, 1}})
+	files, refused = integrationPortFiles(ws, "uint", readPortMap(ws, "uint"))
+	if !files["src/kernels/gpu/qsa_bf16_layer.cu"] || files["src/kernels/gpu/gdn_bf16_layer.cu"] || files["src/kernels/gpu/shared_expert_k.cu"] {
 		t.Fatalf("%v", files)
 	}
 	all := strings.Join(refused, "\n")
-	if !strings.Contains(all, "qsa_mrope_step_kernel (embed_tokens, the group's own name, is in neither src/kernels/gpu/qsa_bf16_layer.cu nor any file naming the kernel, comments aside)") ||
-		!strings.Contains(all, "gdn_ssm_norm_bf16w_kernel (gate_proj, the group's own name,") {
+	if !strings.Contains(all, "gdn_ssm_norm_bf16w_kernel (the end-to-end run measured at 21:12:00 launched 2 distinct kernel(s), gdn_ssm_norm_bf16w_kernel not among them)") ||
+		!strings.Contains(all, "rows_dot_kernel (at the run measured at 21:12:00 layer0.mlp.shared_expert is more than") ||
+		!strings.Contains(all, "the implementation 0.0687, the port 0.0081") {
 		t.Fatal(all)
 	}
 }
