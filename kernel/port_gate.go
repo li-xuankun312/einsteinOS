@@ -463,6 +463,15 @@ const portRowSameReason = " (the same file and function in both columns)"
 // it writes for a tensor group the planner's missing lines give it ("missing:<group>").
 const integrationMissingPrefix = "missing:"
 
+// integrationOwnPrefix: the first column of an integration unit's port map row for a kernel of the
+// port's own that no tensor group the planner's missing lines give is read by — own:<module>, a
+// module of the implementation as the judge names it without the layer (self_attn, mlp.experts,
+// embed, norm.out). 12/08 20:37:57 the planner measured that the reference's kv_append_kernel for
+// k_proj and v_proj takes 8-bit data where the port's are 16-bit; the port's
+// q35_kv_append_bf16_kernel reads no weight of either group, and only missing:<group> rows could
+// count for it.
+const integrationOwnPrefix = "own:"
+
 // integrationPortFiles: the files the integration unit's port map writes counterparts into, for
 // kernel_unported — a row counts when its first column is missing:<group> for a group the
 // planner's answer gives the integration unit to write, or when its reference definition is one
@@ -565,6 +574,14 @@ func integrationPortRows(ws, unitID string, pm map[string]portEntry) (map[string
 				refused = append(refused, e.refFile+" → "+e.file+" "+e.name+
 					fmt.Sprintf(portMissingGroupsFmt, len(groups)))
 			}
+		case strings.HasPrefix(e.refFile, integrationOwnPrefix):
+			// a kernel of the port's own, with no reference counterpart, for a module of the
+			// implementation: counted as a missing:<group> row is, by the module named
+			if ok, why := e2eRowVerdict(unitID, strings.TrimPrefix(e.refFile, integrationOwnPrefix), e.name); !ok {
+				refused = append(refused, e.refFile+" → "+e.file+" "+e.name+why)
+				break
+			}
+			count(e)
 		case refKernels[e.refName] && !refKernelFiles[e.refName][e.refFile]:
 			// a row counts by the reference kernel itself, its file and its name, as port_extra
 			// passes it: 12/02 13:50:12 kernel_unported counted 30 rows like
@@ -731,6 +748,10 @@ func portedElsewhere(ported map[string]string, name string) string {
 // counterpart, which port_extra and port_ref_file_unknown do not judge. 11/23 20:32:26 and
 // 20:43:15 both failed on the rows that kernel_unported asked for.
 func plannerMissingRow(unitID, refFile string) bool {
+	// an own:<module> row is a kernel with no reference counterpart too (integrationOwnPrefix)
+	if m, ok := strings.CutPrefix(refFile, integrationOwnPrefix); ok && m != "" {
+		return true
+	}
 	if !strings.HasPrefix(refFile, integrationMissingPrefix) {
 		return false
 	}

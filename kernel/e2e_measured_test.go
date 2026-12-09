@@ -60,6 +60,31 @@ func TestARowOfThePortsOwnKernelIsJudgedByItsModule(t *testing.T) {
 	}
 }
 
+// own:<module> is a row of the integration unit's own kernel, as missing:<group> is: counted by
+// kernel_unported, by the module measured, and kept from port_extra and port_ref_file_unknown
+func TestAnOwnRowCountsForItsKernelByTheModuleMeasured(t *testing.T) {
+	defer delete(integrationAnswers, "uint")
+	integrationAnswers["uint"] = IntegrationModelPlan{Ops: []IntegrationOp{{Group: "model.language_model.layers.{i}.self_attn.k_proj.weight", What: "k"}}}
+	ws := t.TempDir()
+	putTree(t, ws, map[string]string{
+		".einsteinOS/port/uint.tsv": "own:self_attn\t-\tsrc/driver/q35_attn.cu\tq35_kv_append_bf16_kernel\n",
+		"src/driver/q35_attn.cu":    "__global__ void q35_kv_append_bf16_kernel(const uint16_t* k, uint16_t* cache) {}\n",
+	})
+	if !plannerMissingRow("uint", "own:self_attn") || plannerMissingRow("uint", "own:") {
+		t.Fatal("an own:<module> row is the unit's own kernel")
+	}
+	e2eMeasuredForTest(t, "uint", false, []string{"q35_kv_append_bf16_kernel"}, nil,
+		[]string{"layer3.self_attn.in", "layer3.self_attn"}, [][3]float64{{0.3, 0.3, 1}, {0.2, 0.2001, 1}})
+	if files, refused := integrationPortFiles(ws, "uint", readPortMap(ws, "uint")); !files["src/driver/q35_attn.cu"] {
+		t.Fatalf("%v %v", files, refused)
+	}
+	e2eMeasuredForTest(t, "uint", false, []string{"q35_kv_append_bf16_kernel"}, nil,
+		[]string{"layer3.self_attn.in", "layer3.self_attn"}, [][3]float64{{0.3, 0.3, 1}, {0.2, 0.7, 1}})
+	if files, refused := integrationPortFiles(ws, "uint", readPortMap(ws, "uint")); files["src/driver/q35_attn.cu"] || !strings.Contains(strings.Join(refused, "\n"), "own:self_attn → src/driver/q35_attn.cu q35_kv_append_bf16_kernel (at the run measured at 21:12:00 layer3.self_attn is more than") {
+		t.Fatalf("%v %v", files, refused)
+	}
+}
+
 // what a judged run measured is kept for the unit: the kernels, the tokens, and each module at
 // the position the first token apart is ranked from beside the port's "hidden:" line of that name
 func TestWhatAnEndToEndRunMeasuredIsKeptForItsUnit(t *testing.T) {
