@@ -235,3 +235,15 @@ func TestALayersOutputHoldsEveryModuleOfIt(t *testing.T) {
 		t.Fatal(n)
 	}
 }
+
+// 12/09 07:42:53 layer38.out was 15% apart and the rows of k_proj were refused for
+// layer39.self_attn.k_proj, printed without its input: a module of a layer whose input is apart is
+// not judged, and the layers whose input agrees are
+func TestAModuleOfALayerWhoseInputIsApartIsNotJudged(t *testing.T) {
+	e2eMeasuredForTest(t, "u", false, []string{"q35_kv_append_bf16_kernel"}, nil,
+		[]string{"embed", "layer0.out", "layer1.out", "layer2.out", "layer3.out", "layer38.out", "norm.out", "layer3.self_attn", "layer39.self_attn", "layer39.self_attn.k_proj"},
+		[][3]float64{{0.0115, 0.0115, 1}, {0.0325, 0.0327, 1}, {0.0517, 0.0518, 1}, {0.1558, 0.1559, 1}, {0.1581, 0.1583, 1}, {0.2355, 0.2001, 1}, {2.341, 1.5, 1}, {0.2, 0, 0}, {0.2, 0, 0}, {0.6819, 0.7213, 1}})
+	if ok, why := e2eRowVerdict("u", "self_attn.k_proj.weight", "q35_kv_append_bf16_kernel"); !ok {
+		t.Fatalf("layer3 agreeing, layer39's input apart: %s", why)
+	}
+}

@@ -308,6 +308,22 @@ func e2eRowVerdict(unitID, module, kernel string) (bool, string) {
 			}
 			continue
 		}
+		// the layer's own input, the hidden state before its output, apart: every module of the
+		// layer takes it. 12/09 07:42:53 layer38.out was 15% apart and the rows of k_proj and v_proj
+		// were refused for layer39.self_attn.k_proj and v_proj, which the port printed without their
+		// input
+		// layerN's input is layer(N-1).out, embed for layer0 — the last layer has no .out of its
+		// own, its output being read after the final norm (norm.out)
+		layerIn := "embed"
+		if n, err := strconv.Atoi(strings.TrimPrefix(strings.SplitN(name, ".", 2)[0], "layer")); err == nil && n > 0 {
+			layerIn = fmt.Sprintf("layer%d.out", n-1)
+		}
+		if v, ok := m.Modules[layerIn]; ok && v.Given && moduleApart(v) {
+			if firstIn == "" {
+				firstIn = layerIn
+			}
+			continue
+		}
 		v := m.Modules[name]
 		if !v.Given {
 			if firstNotGiven == "" {
