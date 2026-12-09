@@ -247,3 +247,28 @@ func TestAModuleOfALayerWhoseInputIsApartIsNotJudged(t *testing.T) {
 		t.Fatalf("layer3 agreeing, layer39's input apart: %s", why)
 	}
 }
+
+// 12/09 10:54 to 12:47 the experts' rows were refused at the run of 07:42:53 while every later run
+// failed integration_e2e_loader_not_port: a refusal says how old its measure is and why
+func TestARefusalSaysTheRunsSinceItsMeasureWereNotJudged(t *testing.T) {
+	oldDir := e2eMeasureDir
+	dir := t.TempDir()
+	e2eMeasureDir = func() string { return dir }
+	t.Cleanup(func() { e2eMeasureDir = oldDir })
+	e2eMeasuredForTest(t, "u", false, []string{"bf16_moe_gu_kernel"}, nil,
+		[]string{"embed", "layer33.out", "layer34.out", "layer34.mlp"},
+		[][3]float64{{0.0115, 0.0115, 1}, {0.2044, 0.2034, 1}, {0.2032, 0.1982, 1}, {0.04, 0, 0}})
+	_, why := e2eRowVerdict("u", "mlp.experts.gate_up_proj", "bf16_moe_gu_kernel")
+	if strings.Contains(why, "not judged") {
+		t.Fatalf("no later run: %s", why)
+	}
+	text := "no rate measured; the evaluation would fail integration_e2e_loader_not_port: integration_e2e_loader_not_port: in e2e.sh pid 1 ..."
+	if w := e2eUnjudgedWhy(text); w != "integration_e2e_loader_not_port" {
+		t.Fatal(w)
+	}
+	noteE2EUnjudged("u", e2eUnjudgedWhy(text), time.Date(2026, 12, 9, 12, 29, 33, 0, time.Local))
+	_, why = e2eRowVerdict("u", "mlp.experts.gate_up_proj", "bf16_moe_gu_kernel")
+	if !strings.Contains(why, "layer34.out is more than") || !strings.Contains(why, "every end-to-end run since it, the last at 12:29:33, failed integration_e2e_loader_not_port and was not judged") || !strings.HasSuffix(why, ")") {
+		t.Fatal(why)
+	}
+}

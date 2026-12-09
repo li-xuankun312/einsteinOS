@@ -116,6 +116,9 @@ func e2ePreview(ws, unitID string, res VerifyResult) string {
 	// what the run measured, kept for the rows of the unit's port map naming a kernel of the
 	// port's own (e2e_measured.go)
 	noteE2EMeasure(unitID, br, judged, time.Now())
+	if !judged {
+		noteE2EUnjudged(unitID, e2eUnjudgedWhy(measured), time.Now())
+	}
 	// whether the port's counterpart of the reference's rate program ran at all, as the evaluation
 	// says it (eval_integration.go): 12/03 05:55:01 the run's text, cut at 1500 bytes, ended in the
 	// third of its processes, and said nothing of src/driver/generate_cli.cpp

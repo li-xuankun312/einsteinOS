@@ -38,6 +38,9 @@ type e2eMeasure struct {
 	Pos         int                  // the position the first generated token apart is ranked from
 	Modules     map[string]e2eModule // layerN.<module> and layerN.<module>.in, and embed, norm.out
 	Order       []string             // the modules in the order the implementation runs them
+	// the last run after this one whose tokens were not judged, and the first gate it failed
+	UnjudgedAt  time.Time
+	UnjudgedWhy string
 }
 
 var (
@@ -205,6 +208,18 @@ const (
 // the model's implementation generates, or the module, in every layer whose input agreed, gives
 // what the implementation's gives — and, when it does not, why, measured.
 func e2eRowVerdict(unitID, module, kernel string) (bool, string) {
+	ok, why := e2eRowVerdictOf(unitID, module, kernel)
+	if !ok {
+		if m, had := e2eMeasureOf(unitID); had && strings.HasSuffix(why, ")") {
+			if st := e2eRowStale(m); st != "" {
+				why = strings.TrimSuffix(why, ")") + st + ")"
+			}
+		}
+	}
+	return ok, why
+}
+
+func e2eRowVerdictOf(unitID, module, kernel string) (bool, string) {
 	m, ok := e2eMeasureOf(unitID)
 	if !ok {
 		return false, fmt.Sprintf(e2eRowNotRunFmt, kernel)
@@ -385,4 +400,42 @@ func regateAfterE2E(res *VerifyResult, regate func() ([]string, []string)) {
 		return
 	}
 	res.Gate, res.GateText = kinds[0], strings.Join(texts, "\n")
+}
+
+// e2eUnjudgedWhy: the gate a run whose tokens were not judged failed, read from the preview's text
+// ("the evaluation would fail <gate>:", or the tokens' gate before the judge).
+func e2eUnjudgedWhy(text string) string {
+	for _, marker := range []string{"the evaluation would fail ", "the generated tokens, as the evaluation will judge them — "} {
+		if i := strings.Index(text, marker); i >= 0 {
+			rest := text[i+len(marker):]
+			if j := strings.IndexAny(rest, ": \n"); j > 0 {
+				return rest[:j]
+			}
+		}
+	}
+	return "no rate measured"
+}
+
+// noteE2EUnjudged: a run whose tokens were not judged came after the unit's last judged one.
+func noteE2EUnjudged(unitID, why string, at time.Time) {
+	m, ok := e2eMeasureOf(unitID)
+	if !ok || len(m.Order) == 0 {
+		return
+	}
+	m.UnjudgedAt, m.UnjudgedWhy = at, why
+	keepE2EMeasure(unitID, m)
+}
+
+// %[1]s the time of the last run not judged, %[2]s the gate it failed
+const e2eRowStaleFmt = "; every end-to-end run since it, the last at %[1]s, failed %[2]s and was not judged, so this measure stands until one is"
+
+// e2eRowStale: the words a refused row is given when the run it is judged by is older than a run
+// whose tokens were not judged. 12/09 10:54 to 12:47 seven verifications refused the experts' rows
+// at the run measured at 07:42:53, while each end-to-end run of 11:06, 11:46 and 12:29 failed
+// integration_e2e_loader_not_port and was not judged — nothing said the measure was that old or why.
+func e2eRowStale(m e2eMeasure) string {
+	if m.UnjudgedAt.IsZero() || !m.UnjudgedAt.After(m.At) {
+		return ""
+	}
+	return fmt.Sprintf(e2eRowStaleFmt, m.UnjudgedAt.Format("15:04:05"), m.UnjudgedWhy)
 }
