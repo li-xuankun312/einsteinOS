@@ -54,6 +54,13 @@ func noteE2EMeasure(unitID string, br EvalBenchRun, judged bool, at time.Time) {
 		m.Kernels[symbolBase(k)] = true
 	}
 	if !judged {
+		// a run whose tokens were not judged does not replace one whose were: 12/09 04:25:35 e2e.sh
+		// ran a second program beside the runner, no rate was measured and its tokens not judged, and
+		// the kernels alone it kept put away the modules the judge measured at 03:49:25 — every row
+		// was refused as the judge having measured none, and the text said no run had been measured
+		if prev, ok := e2eMeasureOf(unitID); ok && len(prev.Order) > 0 {
+			return
+		}
 		keepE2EMeasure(unitID, m)
 		return
 	}

@@ -124,7 +124,16 @@ func TestWhatAnEndToEndRunMeasuredIsKeptForItsUnit(t *testing.T) {
 	if m, ok := e2eMeasureOf("um"); !ok || m.Modules["layer0.mlp"].Port != 0.003325 || !m.Kernels["q35_attn_kernel"] || !m.At.Equal(at) {
 		t.Fatalf("read back: %v %+v", ok, m)
 	}
-	// a run whose tokens were not judged keeps its kernels alone, not the judge's values of another run
+	// a run whose tokens were not judged does not replace one whose were
+	noteE2EMeasure("um", EvalBenchRun{Kernels: []string{"other_kernel"}}, false, at.Add(time.Hour))
+	if m, _ := e2eMeasureOf("um"); len(m.Modules) == 0 || m.Kernels["other_kernel"] || !m.At.Equal(at) {
+		t.Fatalf("an unjudged run put away the judged one: %+v", m)
+	}
+	// with none judged before, it keeps its kernels alone, not the judge's values of another run
+	e2eMeasureMu.Lock()
+	delete(e2eMeasureBy, "um")
+	e2eMeasureMu.Unlock()
+	e2eMeasureDir = func() string { return t.TempDir() }
 	noteE2EMeasure("um", br, false, at)
 	if m, _ := e2eMeasureOf("um"); len(m.Modules) != 0 || !m.Kernels["q35_attn_kernel"] || m.Pos != -1 {
 		t.Fatalf("%+v", m)
