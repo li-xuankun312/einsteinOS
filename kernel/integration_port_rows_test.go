@@ -1050,6 +1050,14 @@ func TestOtherUnitsMapsAreWrittenAsTheDevBranchHoldsThem(t *testing.T) {
 // the unit's last measured end-to-end run — its kernel launched, its group's module giving what the
 // implementation's gives — and by no name written in any file
 func TestAMissingRowCountsByTheRunsMeasureNotByWhereItsGroupIsNamed(t *testing.T) {
+	// no run measured for the unit, in memory or written by another test
+	oldDir := e2eMeasureDir
+	emptyDir := t.TempDir()
+	e2eMeasureDir = func() string { return emptyDir }
+	t.Cleanup(func() { e2eMeasureDir = oldDir })
+	e2eMeasureMu.Lock()
+	delete(e2eMeasureBy, "uint")
+	e2eMeasureMu.Unlock()
 	defer delete(integrationAnswers, "uint")
 	integrationAnswers["uint"] = IntegrationModelPlan{Ops: []IntegrationOp{
 		{Group: "model.language_model.embed_tokens.weight", What: "embedding"},

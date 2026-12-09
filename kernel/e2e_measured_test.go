@@ -114,7 +114,7 @@ func TestWhatAnEndToEndRunMeasuredIsKeptForItsUnit(t *testing.T) {
 	if v := m.Modules["layer0.mlp.in"]; v.Given {
 		t.Fatalf("a module the port printed no line for is not given: %+v", v)
 	}
-	if strings.Join(m.Order, " ") != "embed norm.out layer0.mlp.in layer0.mlp" {
+	if strings.Join(m.Order, " ") != "embed layer0.out norm.out layer0.mlp.in layer0.mlp" {
 		t.Fatal(m.Order)
 	}
 	// kept across a restart: read back from where it was written
@@ -206,5 +206,32 @@ func TestARowIsJudgedByTheMostSpecificModuleThePortPrinted(t *testing.T) {
 		[][3]float64{{0.8907, 0.8911, 1}, {0.02789, 0, 0}, {0.02694, 0, 0}})
 	if ok, why := e2eRowVerdict("u", "mlp.experts.gate_up_proj", "bf16_moe_gu_kernel"); ok || !strings.Contains(why, "line named layer0.mlp.experts") {
 		t.Fatalf("nothing printed, the most specific named: %v %s", ok, why)
+	}
+}
+
+// 12/09 06:31:04 the port printed no module of any attention layer, every layer's output up to
+// layer33 within 0.5%: a row is judged by the layer's output where the port printed no module of it,
+// the layer's input being the hidden state before it
+func TestALayersOutputHoldsEveryModuleOfIt(t *testing.T) {
+	e2eMeasuredForTest(t, "u", false, []string{"q35_kv_append_bf16_kernel"}, nil,
+		[]string{"embed", "layer0.out", "layer1.out", "layer2.out", "layer3.out", "layer3.self_attn.in", "layer3.self_attn", "layer3.self_attn.k_proj"},
+		[][3]float64{{0.0115, 0.0115, 1}, {0.0325, 0.0327, 1}, {0.0517, 0.0518, 1}, {0.1558, 0.1559, 1}, {0.1581, 0.1583, 1}, {1.0, 0, 0}, {0.2, 0, 0}, {0.3, 0, 0}})
+	if ok, why := e2eRowVerdict("u", "self_attn.k_proj.weight", "q35_kv_append_bf16_kernel"); !ok {
+		t.Fatalf("layer3.out printed and agreeing: %s", why)
+	}
+	e2eMeasuredForTest(t, "u", false, []string{"q35_kv_append_bf16_kernel"}, nil,
+		[]string{"embed", "layer0.out", "layer1.out", "layer2.out", "layer3.out", "layer3.self_attn.k_proj"},
+		[][3]float64{{0.0115, 0.0115, 1}, {0.0325, 0.0327, 1}, {0.0517, 0.0518, 1}, {0.1558, 0.1559, 1}, {0.1581, 0.2, 1}, {0.3, 0, 0}})
+	if ok, why := e2eRowVerdict("u", "self_attn.k_proj.weight", "q35_kv_append_bf16_kernel"); ok || !strings.Contains(why, "layer3.out is more than") {
+		t.Fatalf("layer3.out apart: %v %s", ok, why)
+	}
+	e2eMeasuredForTest(t, "u", false, []string{"q35_kv_append_bf16_kernel"}, nil,
+		[]string{"embed", "layer0.out", "layer1.out", "layer2.out", "layer3.out", "layer3.self_attn"},
+		[][3]float64{{0.0115, 0.0115, 1}, {0.0325, 0.0327, 1}, {0.0517, 0.0518, 1}, {0.1558, 0.3, 1}, {0.1581, 0.4, 1}, {0.2, 0, 0}})
+	if ok, why := e2eRowVerdict("u", "self_attn.k_proj.weight", "q35_kv_append_bf16_kernel"); ok || !strings.Contains(why, "takes an input already apart, first layer2.out") {
+		t.Fatalf("layer3's input apart: %v %s", ok, why)
+	}
+	if n := e2eModuleNames(e2eMeasure{Order: []string{"embed", "layer0.out", "layer0.mlp", "norm.out"}}); n != "embed, mlp, norm.out" {
+		t.Fatal(n)
 	}
 }

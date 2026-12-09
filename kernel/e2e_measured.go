@@ -93,9 +93,13 @@ func noteE2EMeasure(unitID string, br EvalBenchRun, judged bool, at time.Time) {
 	}
 	if m.Pos >= 0 && m.Pos < len(evalJudgeHidden) {
 		h := evalJudgeHidden[m.Pos]
-		if names := hiddenNames(len(h)); len(h) > 1 {
-			put(names[0], h[0])
-			put(names[len(h)-1], h[len(h)-1])
+		// every hidden state: embed, each layer's output (layerN.out, the module holding all the
+		// layer's others) and norm.out
+		names := hiddenNames(len(h))
+		for i := range h {
+			if i < len(names) {
+				put(names[i], h[i])
+			}
 		}
 	}
 	if m.Pos >= 0 && m.Pos < len(evalJudgeModules) {
@@ -235,17 +239,36 @@ func e2eRowVerdict(unitID, module, kernel string) (bool, string) {
 		if !ok || !strings.HasPrefix(layer, "layer") || strings.HasSuffix(rest, ".in") || rest == "in" {
 			continue
 		}
-		if module == rest || strings.HasPrefix(module, rest+".") {
-			if len(rest) > len(strings.TrimPrefix(best[layer], layer+".")) {
+		// layerN.out, the layer's output, holds every module of the layer, the least specific:
+		// 12/09 06:31:04 the port printed no module of any attention layer and every layer's output
+		// up to layer33 within 0.5% of the implementation's, and the rows of k_proj and v_proj were
+		// refused for the layer3.self_attn.k_proj it had not printed
+		spec := func(r string) int {
+			if r == "out" {
+				return 0
+			}
+			return len(r) + 1
+		}
+		if module == rest || strings.HasPrefix(module, rest+".") || rest == "out" {
+			if b, had := best[layer]; !had || spec(rest) > spec(strings.TrimPrefix(b, layer+".")) {
 				best[layer] = name
 			}
-			if m.Modules[name].Given && len(rest) > len(strings.TrimPrefix(given[layer], layer+".")) {
+			if g, had := given[layer]; m.Modules[name].Given && (!had || spec(rest) > spec(strings.TrimPrefix(g, layer+"."))) {
 				given[layer] = name
 			}
 		}
 	}
+	// a layer's output stands for a module only in the layers where the judge measured that module:
+	// the gated DeltaNet layers hold no self_attn
+	for layer, name := range best {
+		if strings.TrimPrefix(name, layer+".") == "out" {
+			delete(best, layer)
+		}
+	}
 	for layer, name := range given {
-		best[layer] = name
+		if _, ok := best[layer]; ok {
+			best[layer] = name
+		}
 	}
 	if len(best) == 0 {
 		return false, fmt.Sprintf(e2eRowNoModuleFmt, module, e2eModuleNames(m))
@@ -262,9 +285,23 @@ func e2eRowVerdict(unitID, module, kernel string) (bool, string) {
 	// within 0.5% of the implementation's
 	firstIn, firstNotGiven := "", ""
 	agreed := 0
+	// the hidden state before each layer's output: its input
+	prevOut := map[string]string{}
+	last := ""
+	for _, name := range m.Order {
+		if layer, rest, ok := strings.Cut(name, "."); ok && rest == "out" && strings.HasPrefix(layer, "layer") {
+			prevOut[name] = last
+			last = name
+		} else if name == "embed" {
+			last = name
+		}
+	}
 	for _, name := range judged {
 		top, _, _ := strings.Cut(strings.TrimPrefix(name, strings.SplitN(name, ".", 2)[0]+"."), ".")
 		in := strings.SplitN(name, ".", 2)[0] + "." + top + ".in"
+		if top == "out" {
+			in = prevOut[name]
+		}
 		if v, ok := m.Modules[in]; ok && v.Given && moduleApart(v) {
 			if firstIn == "" {
 				firstIn = in
@@ -298,7 +335,7 @@ func e2eModuleNames(m e2eMeasure) string {
 	seen := map[string]bool{}
 	for _, name := range m.Order {
 		if layer, rest, ok := strings.Cut(name, "."); ok && strings.HasPrefix(layer, "layer") {
-			if !strings.HasSuffix(rest, ".in") {
+			if !strings.HasSuffix(rest, ".in") && rest != "out" {
 				seen[rest] = true
 			}
 			continue
