@@ -107,9 +107,15 @@ func e2ePreview(ws, unitID string, res VerifyResult) string {
 	// whether what it generated is the model's: the evaluation's last gates, run on the tokens
 	// measured here. 12/07 05:54:38 build/gen_run12 generated 8 tokens at a rate the kernel
 	// measured, and no text said whether one of them was what the model's implementation generates
+	judged := false
 	if strings.Contains(measured, "measured by the kernel") {
-		measured += e2ePreviewTokens(br)
+		var t string
+		t, judged = e2ePreviewTokens(br)
+		measured += t
 	}
+	// what the run measured, kept for the rows of the unit's port map naming a kernel of the
+	// port's own (e2e_measured.go)
+	noteE2EMeasure(unitID, br, judged, time.Now())
 	// whether the port's counterpart of the reference's rate program ran at all, as the evaluation
 	// says it (eval_integration.go): 12/03 05:55:01 the run's text, cut at 1500 bytes, ended in the
 	// third of its processes, and said nothing of src/driver/generate_cli.cpp
@@ -132,16 +138,17 @@ const (
 
 // e2ePreviewTokens: the evaluation's judgment of the tokens the run generated — that it printed
 // them and that they are what the model's implementation generates.
-func e2ePreviewTokens(br EvalBenchRun) string {
+// judged: whether the judge ranked them (evalCorrectGate ran on br).
+func e2ePreviewTokens(br EvalBenchRun) (text string, judged bool) {
 	if k, t := e2eTokensGate(br); k != "" {
-		return fmt.Sprintf(e2ePreviewTokensGateFmt, k, t)
+		return fmt.Sprintf(e2ePreviewTokensGateFmt, k, t), false
 	}
 	if k, t := evalCorrectGate(br, evalModel()); k != "" {
-		return fmt.Sprintf(e2ePreviewTokensGateFmt, k, t)
+		return fmt.Sprintf(e2ePreviewTokensGateFmt, k, t), k == "integration_wrong_tokens"
 	}
 	arch := modelArchitecture(evalModel())
 	if arch == "" {
 		arch = "AutoModelForCausalLM"
 	}
-	return fmt.Sprintf(e2ePreviewTokensAgreeFmt, len(br.GeneratedIDs), arch)
+	return fmt.Sprintf(e2ePreviewTokensAgreeFmt, len(br.GeneratedIDs), arch), true
 }
