@@ -714,6 +714,13 @@ func runUnitTestStage(ws, unitID, gpuUsable string, req UnitRequirements, change
 		// on this machine (eval_integration.go)
 		// the end-to-end run, measured while only the port map's bookkeeping holds it (e2e_preview.go)
 		if p := e2ePreview(ws, unitID, res); p != "" {
+			// the port map's rows judged again by the run just measured (e2e_measured.go)
+			regateAfterE2E(&res, func() ([]string, []string) {
+				return unitGatesAll(unitGateInput(ws, unitID, req, changed, res.Build, res.Test, res.NoToolchain))
+			})
+			if res.Gate == "" {
+				res.Gate, res.GateText = leanGate(ws, changed)
+			}
 			res.GateText = strings.TrimRight(res.GateText, "\n") + "\n" + p
 		}
 		if fn := integrationEval(unitID); fn != nil && res.Gate == "" {

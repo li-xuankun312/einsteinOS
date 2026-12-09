@@ -289,3 +289,21 @@ func e2eModuleNames(m e2eMeasure) string {
 	}
 	return strings.Join(out, ", ")
 }
+
+// regateAfterE2E: once the end-to-end run was measured, a verification held on kernel_unported is
+// judged again on its gates, the rows of the port's own kernels now counted by that run. 12/09
+// 01:52:15 the run of e2e.sh was measured and judged, and the gates' text sent back in the same
+// verification, written before it, refused twelve rows as no end-to-end run of the unit having
+// been measured.
+func regateAfterE2E(res *VerifyResult, regate func() ([]string, []string)) {
+	if !hasString(res.Gates, "kernel_unported") {
+		return
+	}
+	kinds, texts := regate()
+	res.Gates = kinds
+	if len(kinds) == 0 {
+		res.Gate, res.GateText = "", ""
+		return
+	}
+	res.Gate, res.GateText = kinds[0], strings.Join(texts, "\n")
+}

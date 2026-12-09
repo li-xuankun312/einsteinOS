@@ -130,3 +130,26 @@ func TestWhatAnEndToEndRunMeasuredIsKeptForItsUnit(t *testing.T) {
 		t.Fatalf("%+v", m)
 	}
 }
+
+// 12/09 01:52:15 the gates' text sent back in the verification whose end-to-end run was just
+// measured said no run had been measured: the gates are judged again once it is
+func TestAVerificationHeldOnKernelUnportedIsJudgedAgainOnceItsRunIsMeasured(t *testing.T) {
+	res := VerifyResult{Gates: []string{"kernel_unported"}, Gate: "kernel_unported", GateText: "kernel_unported: … (no end-to-end run of the unit has been measured since the kernel started …)"}
+	calls := 0
+	regateAfterE2E(&res, func() ([]string, []string) {
+		calls++
+		return []string{"kernel_unported"}, []string{"kernel_unported: … (at the run measured at 01:52:15 layer0.mlp.experts is more than 2% apart …)"}
+	})
+	if calls != 1 || res.Gate != "kernel_unported" || !strings.Contains(res.GateText, "at the run measured at 01:52:15") {
+		t.Fatalf("%d %+v", calls, res)
+	}
+	regateAfterE2E(&res, func() ([]string, []string) { return nil, nil })
+	if res.Gate != "" || res.GateText != "" || len(res.Gates) != 0 {
+		t.Fatalf("every row counting now: %+v", res)
+	}
+	res = VerifyResult{Gates: []string{"weak_definition"}, Gate: "weak_definition", GateText: "w"}
+	regateAfterE2E(&res, func() ([]string, []string) { calls++; return nil, nil })
+	if calls != 1 || res.Gate != "weak_definition" {
+		t.Fatalf("a verification not held on kernel_unported is not judged again: %d %+v", calls, res)
+	}
+}
