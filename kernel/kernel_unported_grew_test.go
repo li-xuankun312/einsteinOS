@@ -6,7 +6,7 @@ import (
 	"time"
 )
 
-const kuHead = "kernel_unported: %s file(s) outside the test files define __global__ kernels for which no row of the unit's port map .einsteinOS/port/u.tsv counts — a row counts for the kernel its column 4 names, when its column 2 is a reference kernel another unit's port map ports as a kernel, or its column 1 is missing:<group> of a group on the model's text path: "
+const kuHead = "kernel_unported: %s file(s) outside the test files define __global__ kernels for which no row of the unit's port map .einsteinOS/port/u.tsv counts — a row counts for the kernel its column 4 names, when its column 2 is a reference kernel another unit's port map ports as a kernel, or its column 1 is missing:<group> of a group on the model's text path or own:<module> of a module the judge measures (no end-to-end run measured yet), the end-to-end runner launching the kernel and the module giving what the implementation's gives: "
 
 // 11/30 11:50:08 the map held missing: rows for moe_bf16_layer.cu and shared_expert_k.cu; at
 // 12:04:11 they were gone, kernel_unported went from 11 files to 13, and the lines were given only

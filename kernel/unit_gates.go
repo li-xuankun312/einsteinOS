@@ -147,8 +147,9 @@ const (
 	gateKernelUnportedIntegrationNoPathFmt = "kernel_unported: %[1]d file(s) outside the test files define __global__ kernels for which no row of the unit's port map %[3]s counts — a row counts for the kernel its column 4 names, when its columns 1 and 2 are a reference kernel's file and name that another unit's port map ports as a kernel; none of the %[4]d groups the planner's missing lines name is on the model's text path, and no row with column 1 missing:<group> counts: %[2]s"
 	// %[1]d rows, %[2]s them — the planner's missing groups all off the model's text path
 	gateKernelUnportedRowsNoPathFmt = "; %[1]d row(s) of the port map do not count: %[2]s"
-	// %[1]d files, %[2]s them with their kernels, %[3]s the map, %[4]s the missing prefix
-	gateKernelUnportedIntegrationFmt = "kernel_unported: %[1]d file(s) outside the test files define __global__ kernels for which no row of the unit's port map %[3]s counts — a row counts for the kernel its column 4 names, when its columns 1 and 2 are a reference kernel's file and name that another unit's port map ports as a kernel, or its column 1 is %[4]s<group> of a group on the model's text path: %[2]s"
+	// %[1]d files, %[2]s them with their kernels, %[3]s the map, %[4]s the missing prefix, %[5]s the
+	// own prefix, %[6]s the modules the judge measured at the unit's last end-to-end run
+	gateKernelUnportedIntegrationFmt = "kernel_unported: %[1]d file(s) outside the test files define __global__ kernels for which no row of the unit's port map %[3]s counts — a row counts for the kernel its column 4 names, when its columns 1 and 2 are a reference kernel's file and name that another unit's port map ports as a kernel, or its column 1 is %[4]s<group> of a group on the model's text path or %[5]s<module> of a module the judge measures (%[6]s), the end-to-end runner launching the kernel and the module giving what the implementation's gives: %[2]s"
 	// %[1]d groups, %[2]s them
 	gateKernelUnportedGroupsFmt = "; the planner's missing lines give the integration unit %[1]d tensor group(s): %[2]s"
 	// %[1]s each held file with the reference kernels units ported into it
@@ -300,7 +301,13 @@ func unitGatesAll(in GateInput) (kinds, texts []string) {
 				// among them, and wrote src/kernels/gdn_parity.cpp main → src/ilu_gdn_prep.cu
 				// gate_kernel and fifteen like it — rows writing into the held files, as the line
 				// above read, of which none counts
-				t = fmt.Sprintf(gateKernelUnportedIntegrationFmt, len(files), strings.Join(each, "; "), PortMapPath(in.UnitID), integrationMissingPrefix)
+				// which modules an own:<module> row may name: those the judge measured at the unit's
+				// last end-to-end run (e2e_measured.go)
+				modules := "no end-to-end run measured yet"
+				if m, ok := e2eMeasureOf(in.UnitID); ok && len(m.Order) > 0 {
+					modules = e2eModuleNames(m)
+				}
+				t = fmt.Sprintf(gateKernelUnportedIntegrationFmt, len(files), strings.Join(each, "; "), PortMapPath(in.UnitID), integrationMissingPrefix, integrationOwnPrefix, modules)
 				if noPath {
 					t = fmt.Sprintf(gateKernelUnportedIntegrationNoPathFmt, len(files), strings.Join(each, "; "), PortMapPath(in.UnitID), len(in.MissingGroups))
 				}

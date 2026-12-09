@@ -634,8 +634,13 @@ func TestKernelUnportedSaysWhatAnIntegrationRowCountsFor(t *testing.T) {
 	in := GateInput{UnitID: "uint", PortFiles: map[string]bool{}, RowKernels: map[string]map[string]bool{},
 		Kernels: map[string][]string{"src/ilu_gdn_prep.cu": {"gate_kernel"}}}
 	_, texts := unitGatesAll(in)
-	want := "kernel_unported: 1 file(s) outside the test files define __global__ kernels for which no row of the unit's port map .einsteinOS/port/uint.tsv counts — a row counts for the kernel its column 4 names, when its columns 1 and 2 are a reference kernel's file and name that another unit's port map ports as a kernel, or its column 1 is missing:<group> of a group on the model's text path: src/ilu_gdn_prep.cu (gate_kernel)"
+	want := "kernel_unported: 1 file(s) outside the test files define __global__ kernels for which no row of the unit's port map .einsteinOS/port/uint.tsv counts — a row counts for the kernel its column 4 names, when its columns 1 and 2 are a reference kernel's file and name that another unit's port map ports as a kernel, or its column 1 is missing:<group> of a group on the model's text path or own:<module> of a module the judge measures (no end-to-end run measured yet), the end-to-end runner launching the kernel and the module giving what the implementation's gives: src/ilu_gdn_prep.cu (gate_kernel)"
 	if len(texts) == 0 || !strings.HasPrefix(texts[0], want) {
+		t.Fatalf("%v", texts)
+	}
+	// the modules the judge measured at the unit's last end-to-end run, which own:<module> may name
+	e2eMeasuredForTest(t, "uint", false, nil, nil, []string{"embed", "layer0.mlp.in", "layer0.mlp", "layer0.mlp.experts"}, [][3]float64{{1, 1, 1}, {1, 1, 1}, {1, 1, 1}, {1, 1, 1}})
+	if _, texts := unitGatesAll(in); len(texts) == 0 || !strings.Contains(texts[0], "own:<module> of a module the judge measures (embed, mlp, mlp.experts)") {
 		t.Fatalf("%v", texts)
 	}
 	in.RowKernels = nil
