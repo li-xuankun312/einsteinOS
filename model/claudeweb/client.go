@@ -38,6 +38,7 @@ type Client struct {
 	pageMu     sync.Mutex
 	pagedSince map[string]time.Time      // account → its first page answered to a read, no JSON since (accounts.go)
 	uploads    map[string][]uploadedFile // conversation → the files uploaded to it (upload.go)
+	moved      map[string]movedFrom      // conversation → the account it left before it started
 }
 
 // NewClient creates a new web API client.
@@ -97,6 +98,9 @@ func (c *Client) Completion(convID string, req *CompletionRequest) (io.ReadClose
 		all = c.acc.spend(orgID, req.Model, time.Now().Add(waitDur))
 		if req.CreateConversationParams != nil && all.IsZero() {
 			if _, org, _, m := c.acc.forNew(); org != "" && (org != orgID || m != req.Model) {
+				if org != orgID {
+					c.noteMoved(convID, orgID, req.Model)
+				}
 				c.acc.bind(convID, org)
 				if m != "" {
 					c.acc.setModel(convID, m)
@@ -280,6 +284,20 @@ func (c *Client) Completion(convID string, req *CompletionRequest) (io.ReadClose
 			}
 			if isAccountRefused(errStr) {
 				kernel.SetProxyAccountUnusable(truncBody(errBody))
+			}
+			if createRetryable(errStr) && req != nil {
+				// a conversation the account it moved to cannot create goes back to the account it
+				// left, on a model of it with quota (movedBack)
+				if from, m, ok := c.movedBack(convID); ok {
+					c.acc.applyModel(convID, req, effort)
+					base, orgID, cookie = c.account(convID)
+					url = fmt.Sprintf("%s/api/organizations/%s/chat_conversations/%s/completion", base, orgID, convID)
+					req.Files = c.reuploadMoved(convID, req.Files)
+					if b, merr := json.Marshal(req); merr == nil {
+						body = b
+					}
+					log.Printf(convMovedBackFmt, convID[:min(8, len(convID))], from, m)
+				}
 			}
 			if resp.StatusCode >= 500 || createRetryable(errStr) {
 				lastErr = fmt.Errorf("API %d: %s", resp.StatusCode, truncBody(errBody))
@@ -827,6 +845,50 @@ func searchStr(s, sub string) bool {
 		}
 	}
 	return false
+}
+
+// %[1]s the conversation, %[2]s the account it goes back to, %[3]s the model
+const convMovedBackFmt = "claudeweb: conversation %[1]s: the account it moved to cannot create it — it goes back to account %[2]s, where its first send was answered, with model %[3]q"
+
+// movedFrom: a conversation not yet started that moved to another account, its own spent — the
+// account it left and the model refused there.
+type movedFrom struct{ Org, Model string }
+
+func (c *Client) noteMoved(convID, org, model string) {
+	c.pageMu.Lock()
+	defer c.pageMu.Unlock()
+	if c.moved == nil {
+		c.moved = map[string]movedFrom{}
+	}
+	if _, ok := c.moved[convID]; !ok {
+		c.moved[convID] = movedFrom{Org: org, Model: model}
+	}
+}
+
+// movedBack: when the account a conversation moved to answers that it could not be created, the
+// conversation goes back to the account it left, on a model of it with quota — the first send there,
+// refused for its quota, had already made it. 12/09 06:25:53 and 06:26:18 the build and moe
+// conversations 86119972 and d29e87f6, refused for 302664fb's opus quota and moved to 80008ad8, were
+// answered "Conversation could not be created" at every one of their fast and slow retries for 16
+// and 20 minutes and ended with no round, while 302664fb's sonnet answered a7187630 and 1a9e3314;
+// 12/05 16:56:38 9292c4ea, moved to d39b0e5e, was answered the same (6192cfdd).
+func (c *Client) movedBack(convID string) (org, model string, ok bool) {
+	c.pageMu.Lock()
+	mv, had := c.moved[convID]
+	c.pageMu.Unlock()
+	if !had {
+		return "", "", false
+	}
+	m, ok := c.acc.nextModel(mv.Org, mv.Model, convID)
+	if !ok {
+		return "", "", false
+	}
+	c.pageMu.Lock()
+	delete(c.moved, convID)
+	c.pageMu.Unlock()
+	c.acc.bind(convID, mv.Org)
+	c.acc.setModel(convID, m)
+	return mv.Org, m, true
 }
 
 func createRetryable(body string) bool {

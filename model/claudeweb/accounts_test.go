@@ -1077,3 +1077,40 @@ func TestTheFilesOfAConversationMovedToAnotherAccountAreUploadedThereAgain(t *te
 		t.Fatalf("uploaded again in the account it is already in: %s %v", out, got)
 	}
 }
+
+// 12/09 06:25:53 86119972, refused for 302664fb's opus quota and moved to 80008ad8, was answered
+// "Conversation could not be created" for 16 minutes: it goes back to the account it left, on a model
+// of it with quota, once
+func TestAConversationTheAccountItMovedToCannotCreateGoesBack(t *testing.T) {
+	old := allAccounts
+	allAccounts = newAccountsState()
+	t.Cleanup(func() { allAccounts = old })
+	f := filepath.Join(t.TempDir(), "accounts")
+	os.WriteFile(f, []byte("export CLAUDE_WEB_COOKIE='a=1'\nexport CLAUDE_WEB_ORG_ID='orgA'\nexport CLAUDE_WEB_COOKIE='b=2'\nexport CLAUDE_WEB_ORG_ID='orgB'\n"), 0o600)
+	c := NewClient(ClientConfig{BaseURL: "http://x", OrgID: "orgA", Cookie: "a=1"})
+	SetAccountsFile(f, "")
+	SetPreferredModel("claude-opus-5-5", "medium", "claude-sonnet-4-6")
+	if _, _, ok := c.movedBack("c1"); ok {
+		t.Fatal("a conversation that never moved goes nowhere")
+	}
+	c.acc.bind("c1", "orgA")
+	c.acc.spend("orgA", "claude-opus-5-5", time.Now().Add(time.Hour))
+	c.noteMoved("c1", "orgA", "claude-opus-5-5")
+	c.acc.bind("c1", "orgB")
+	org, m, ok := c.movedBack("c1")
+	if !ok || org != "orgA" || m == "claude-opus-5-5" || m == "" {
+		t.Fatalf("%q %q %v", org, m, ok)
+	}
+	if _, o, _ := c.account("c1"); o != "orgA" {
+		t.Fatalf("bound to %s", o)
+	}
+	if _, _, ok := c.movedBack("c1"); ok {
+		t.Fatal("it goes back once")
+	}
+	// with no model of the account it left having quota, it stays
+	c.acc.spend("orgA", "", time.Now().Add(time.Hour))
+	c.noteMoved("c2", "orgA", "claude-opus-5-5")
+	if _, _, ok := c.movedBack("c2"); ok {
+		t.Fatal("back to an account with no quota")
+	}
+}
