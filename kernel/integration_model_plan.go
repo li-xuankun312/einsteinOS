@@ -864,7 +864,8 @@ func startIntegrationParts(unitID, parent string, parts []string, body string, f
 	atOnce := integrationPartsAtOnce()
 	queue := append([]string(nil), parts...)
 	retried := map[string]bool{}
-	prompts := map[string]string{} // addr -> the prompt its part was started with
+	quotaRestarts := map[string]int{} // part -> the times it was started again for its account's quota
+	prompts := map[string]string{}    // addr -> the prompt its part was started with
 	start := func(part string) (SpawnResult, bool) {
 		prompt := spawnPrompt(parent, "work", part, body+partFilesOf(unitID, part, files)+partSharedBlock(unitID))
 		res, err := spawnConvWith(parent, "work", prompt, kernelPartPolicy(parent))
@@ -928,6 +929,17 @@ func startIntegrationParts(unitID, parent string, parts []string, body string, f
 						queue = append([]string{part}, queue...)
 						noteMirrorPartEnded(unitID, part)
 						log.Printf(integrationPartsRoomFmt, unitID, shortID(addr), partName(part))
+					} else if strings.Contains(why, accountSpentWords) && quotaRestarts[part] < integrationPartQuotaRestarts {
+						// the account's quota, not the part: started again in an account with quota,
+						// its one retry kept. 12/09 13:59:40 to 14:00:00 the attn, build, driver and moe
+						// parts ended for 80008ad8's spent sonnet, were started again in 7fa6a584, whose
+						// opus and sonnet were spent by 14:10:54, and attn, build and driver were not
+						// started a third time — the attempt went on with weights and moe alone
+						quotaRestarts[part]++
+						forgetSpawn(parent, "work", prompts[addr])
+						queue = append([]string{part}, queue...)
+						noteMirrorPartEnded(unitID, part)
+						log.Printf(integrationPartsQuotaFmt, unitID, shortID(addr), partName(part), quotaRestarts[part], integrationPartQuotaRestarts)
 					} else if !retried[part] {
 						retried[part] = true
 						forgetSpawn(parent, "work", prompts[addr])
@@ -967,6 +979,17 @@ const (
 	// %[1]s unit, %[2]s the conversation, %[3]s its part, %[4]d still queued
 	integrationPartsNextFmt = "dev_from_theorems: integration unit %[1]s: part conversation %[2]s started for %[3]s; %[4]d part(s) still queued"
 )
+
+// accountSpentWords: what the result of a conversation ended for its account's spent quota, another
+// account having quota, says (model/claudeweb AccountSpentError).
+const accountSpentWords = "quota spent for"
+
+// integrationPartQuotaRestarts: how many times a part ended for its account's quota is started again
+// before such an end counts as its own failure.
+const integrationPartQuotaRestarts = 6
+
+// %[1]s unit, %[2]s the conversation, %[3]s its part, %[4]d the times so, %[5]d the most
+const integrationPartsQuotaFmt = "dev_from_theorems: integration unit %[1]s: part conversation %[2]s (%[3]s) ended for its account's quota, another account having quota — started again there, its retry kept (%[4]d of %[5]d)"
 
 // concurrentLimitCode: the server's word for a conversation refused for the account's concurrency.
 const concurrentLimitCode = "concurrent_limit_reached"

@@ -1040,3 +1040,52 @@ func TestAGroupAMissingLineGivesIsNotAskedOfTheRunner(t *testing.T) {
 		t.Fatal(g)
 	}
 }
+
+// 12/09 13:59:40 to 14:10:54 the attn part ended twice for its accounts' spent quota, another
+// account having quota each time, and was not started a third time: a part ended for its
+// account's quota is started again with its one retry kept, until the times allowed so
+func TestAPartEndedForItsAccountsQuotaKeepsItsRetry(t *testing.T) {
+	oldFork, oldID, oldWait, oldFinal, oldAt, oldPoll := spawnForkFn, spawnConvID, spawnWaitFn, spawnFinal, integrationPartsAtOnce, integrationPartsPoll
+	defer func() {
+		spawnForkFn, spawnConvID, spawnWaitFn, spawnFinal, integrationPartsAtOnce, integrationPartsPoll = oldFork, oldID, oldWait, oldFinal, oldAt, oldPoll
+	}()
+	integrationPartsAtOnce = func() int { return 1 }
+	integrationPartsPoll = 5 * time.Millisecond
+	var mu sync.Mutex
+	starts := 0
+	next := int64(9500)
+	spawnForkFn = func(role, prompt string) (int64, error) {
+		mu.Lock()
+		defer mu.Unlock()
+		next++
+		if strings.Contains(prompt, "[SCOPE] attn:") {
+			starts++
+		}
+		return next, nil
+	}
+	spawnConvID = func(pid int64) string { return fmt.Sprintf("%08d-0000-0000-0000-00000000000d", pid) }
+	spawnWaitFn = func(int64) {}
+	spawnFinal = func(pid int64) string {
+		return "[API Error] account 7fa6a584 quota spent for 1h19m54s, another account has quota: {\"error\":{}}"
+	}
+	parent := "aaaabbbb-0000-0000-0000-0000000000d1"
+	RegisterConv(0, parent, "r", "dev_fix_48_uintegration_q", 44)
+	startIntegrationParts("uintegration_q", parent, []string{"attn: c"}, "body\n", nil)
+	want := 1 + integrationPartQuotaRestarts + 1 // the first start, the quota restarts, and its own retry
+	deadline := time.Now().Add(3 * time.Second)
+	for time.Now().Before(deadline) {
+		mu.Lock()
+		n := starts
+		mu.Unlock()
+		if n >= want {
+			break
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	time.Sleep(50 * time.Millisecond)
+	mu.Lock()
+	defer mu.Unlock()
+	if starts != want {
+		t.Fatalf("attn started %d times, want %d", starts, want)
+	}
+}
