@@ -69,7 +69,74 @@ func (c *Client) UploadFile(convID, name string, data []byte) (string, error) {
 		return "", fmt.Errorf("upload-file %s %s: no file id in response: %s", shortConv(convID), name, truncBody(rb))
 	}
 	log.Printf("claudeweb: upload-file %s %s: %d bytes → %s", shortConv(convID), name, len(data), id)
+	c.noteUpload(convID, orgID, name, data, id)
 	return id, nil
+}
+
+// uploadedFile: a file uploaded to a conversation, in the account it was uploaded to.
+type uploadedFile struct {
+	Org, Name, ID string
+	Data          []byte
+}
+
+func (c *Client) noteUpload(convID, org, name string, data []byte, id string) {
+	c.pageMu.Lock()
+	defer c.pageMu.Unlock()
+	if c.uploads == nil {
+		c.uploads = map[string][]uploadedFile{}
+	}
+	c.uploads[convID] = append(c.uploads[convID], uploadedFile{Org: org, Name: name, ID: id, Data: data})
+}
+
+// %[1]s the conversation, %[2]s the file, %[3]s the account it was uploaded to, %[4]s the one it
+// is started in, %[5]s the new id
+const uploadMovedFmt = "claudeweb: conversation %[1]s: %[2]s, uploaded in account %[3]s, is uploaded again in account %[4]s, where the conversation is started → %[5]s"
+
+// reuploadMoved: once a conversation not yet started moves to another account, the files
+// uploaded to it in the account it left are uploaded again in the one it is in, and their ids in
+// files are replaced. 12/09 05:34:44 the planner's conversation b4647da9 uploaded
+// integration_model.md and theory.md in account 80008ad8, whose quota was then found spent; it was
+// started in 302664fb, the server answered 404 files_not_found, and the planner's answer was
+// "[API Error]" — not kept, and not asked again in the run.
+func (c *Client) reuploadMoved(convID string, files []json.RawMessage) []json.RawMessage {
+	_, org, _ := c.account(convID)
+	c.pageMu.Lock()
+	ups := append([]uploadedFile(nil), c.uploads[convID]...)
+	c.pageMu.Unlock()
+	if len(ups) == 0 {
+		return files
+	}
+	for _, u := range ups {
+		if u.Org == org {
+			continue
+		}
+		id, err := c.UploadFile(convID, u.Name, u.Data)
+		if err != nil {
+			log.Printf("claudeweb: %v — %s is not given to the conversation", err, u.Name)
+			continue
+		}
+		log.Printf(uploadMovedFmt, shortConv(convID), u.Name, u.Org, org, id)
+		old := strconv.Quote(u.ID)
+		for i, f := range files {
+			if string(f) == old {
+				files[i] = json.RawMessage(strconv.Quote(id))
+			}
+		}
+	}
+	c.pageMu.Lock()
+	if len(c.uploads[convID]) == 0 {
+		c.pageMu.Unlock()
+		return files
+	}
+	kept := c.uploads[convID][:0]
+	for _, u := range c.uploads[convID] {
+		if u.Org == org {
+			kept = append(kept, u)
+		}
+	}
+	c.uploads[convID] = kept
+	c.pageMu.Unlock()
+	return files
 }
 
 // uploadedFileID: the id an upload-file response names (the first of the keys it is known

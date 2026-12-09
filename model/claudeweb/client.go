@@ -36,7 +36,8 @@ type Client struct {
 	acc        *webAccounts // the accounts, and the one each conversation is in (accounts.go)
 	httpClient *http.Client
 	pageMu     sync.Mutex
-	pagedSince map[string]time.Time // account → its first page answered to a read, no JSON since (accounts.go)
+	pagedSince map[string]time.Time      // account → its first page answered to a read, no JSON since (accounts.go)
+	uploads    map[string][]uploadedFile // conversation → the files uploaded to it (upload.go)
 }
 
 // NewClient creates a new web API client.
@@ -103,6 +104,7 @@ func (c *Client) Completion(convID string, req *CompletionRequest) (io.ReadClose
 				c.acc.applyModel(convID, req, effort)
 				base, orgID, cookie = c.account(convID)
 				url = fmt.Sprintf("%s/api/organizations/%s/chat_conversations/%s/completion", base, orgID, convID)
+				req.Files = c.reuploadMoved(convID, req.Files)
 				if b, merr := json.Marshal(req); merr == nil {
 					body = b
 				}

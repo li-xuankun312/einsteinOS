@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -1037,5 +1038,42 @@ func TestAnAccountThatAnswersEveryReadWithAPageStartsNoConversationAndEndsItsOwn
 	c.notePage("orgA", false)
 	if err := c.accountPaged("c1"); err != nil {
 		t.Fatalf("a JSON answer of orgA ends its pages: %v", err)
+	}
+}
+
+// 12/09 05:34:44 b4647da9 uploaded its files in 80008ad8, whose quota was then found spent, was
+// started in 302664fb and was answered 404 files_not_found: the files are uploaded again in the
+// account the conversation moved to, and their ids in files replaced
+func TestTheFilesOfAConversationMovedToAnotherAccountAreUploadedThereAgain(t *testing.T) {
+	old := allAccounts
+	allAccounts = newAccountsState()
+	t.Cleanup(func() { allAccounts = old })
+	var got []string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		org := strings.Split(r.URL.Path, "/")[3]
+		got = append(got, org)
+		io.WriteString(w, `{"file_uuid":"id-`+org+`"}`)
+	}))
+	defer srv.Close()
+	f := filepath.Join(t.TempDir(), "accounts")
+	os.WriteFile(f, []byte("export CLAUDE_WEB_COOKIE='a=1'\nexport CLAUDE_WEB_ORG_ID='orgA'\nexport CLAUDE_WEB_COOKIE='b=2'\nexport CLAUDE_WEB_ORG_ID='orgB'\n"), 0o600)
+	c := NewClient(ClientConfig{BaseURL: srv.URL, OrgID: "orgA", Cookie: "a=1"})
+	SetAccountsFile(f, "")
+	c.acc.bind("c1", "orgA")
+	id, err := c.UploadFile("c1", "theory.md", []byte("t"))
+	if err != nil || id != "id-orgA" {
+		t.Fatal(id, err)
+	}
+	files := []json.RawMessage{json.RawMessage(strconv.Quote(id)), json.RawMessage(`"other"`)}
+	if out := c.reuploadMoved("c1", files); string(out[0]) != `"id-orgA"` || len(got) != 1 {
+		t.Fatalf("not moved, nothing uploaded again: %s %v", out, got)
+	}
+	c.acc.bind("c1", "orgB")
+	out := c.reuploadMoved("c1", files)
+	if string(out[0]) != `"id-orgB"` || string(out[1]) != `"other"` || strings.Join(got, " ") != "orgA orgB" {
+		t.Fatalf("%s %v", out, got)
+	}
+	if out := c.reuploadMoved("c1", out); string(out[0]) != `"id-orgB"` || len(got) != 2 {
+		t.Fatalf("uploaded again in the account it is already in: %s %v", out, got)
 	}
 }
