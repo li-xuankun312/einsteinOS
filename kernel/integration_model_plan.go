@@ -796,10 +796,23 @@ func (p IntegrationModelPlan) counts() string {
 
 // opGroups: per tensor group the op lines name, the kernels they name for it (of the units in
 // perUnit), sorted — the kernels of one group are ways to compute it, any of which does.
+//
+// A group a missing line gives the integration unit is the port's own to compute, its kernels
+// counted by kernel_unported's rows by the module measured (e2e_measured.go), and is not asked of
+// the runner here: 12/09 11:46:26 and 12:29:33 the runner generate_cli launched
+// bf16_moe_swiglu_kernel for mlp.experts.gate_up_proj, a missing line since its reference kernel
+// takes 8-bit data, and was not the run's runner for not launching the op line's
+// native_swiglu_kernel or swiglu_pair_kernel — no run's tokens were judged from 07:42:53 on.
 func (p IntegrationModelPlan) opGroups(perUnit map[string][]string) map[string][]string {
+	missing := map[string]bool{}
+	for _, o := range p.Ops {
+		if o.Unit == "" {
+			missing[o.Group] = true
+		}
+	}
 	out := map[string][]string{}
 	for _, o := range p.Ops {
-		if o.Unit != "" && perUnit[o.Unit] != nil && !hasString(out[o.Group], o.Kernel) {
+		if o.Unit != "" && !missing[o.Group] && perUnit[o.Unit] != nil && !hasString(out[o.Group], o.Kernel) {
 			out[o.Group] = append(out[o.Group], o.Kernel)
 		}
 	}

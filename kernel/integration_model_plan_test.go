@@ -1025,3 +1025,18 @@ func TestThePartGivenE2EShIsStartedFirst(t *testing.T) {
 		t.Fatalf("the planner's list changed: %v", parts)
 	}
 }
+
+// 12/09 11:46:26 the runner launched bf16_moe_swiglu_kernel for mlp.experts.gate_up_proj, a missing
+// line, and was not the run's runner for not launching the op line's native_swiglu_kernel: a group a
+// missing line gives the integration unit is not asked of the runner
+func TestAGroupAMissingLineGivesIsNotAskedOfTheRunner(t *testing.T) {
+	a := IntegrationModelPlan{Ops: []IntegrationOp{
+		{Group: "model.language_model.layers.{i}.mlp.experts.gate_up_proj", Unit: "pcd027bc02f", Kernel: "native_swiglu_kernel"},
+		{Group: "model.language_model.layers.{i}.mlp.experts.gate_up_proj", What: "the reference's kernel takes 8-bit data"},
+		{Group: "model.language_model.layers.{i}.mlp.gate.weight", Unit: "pcd027bc02f", Kernel: "router_top10_kernel"},
+	}}
+	g := a.opGroups(map[string][]string{"pcd027bc02f": {"native_swiglu_kernel", "router_top10_kernel"}})
+	if _, ok := g["model.language_model.layers.{i}.mlp.experts.gate_up_proj"]; ok || len(g["model.language_model.layers.{i}.mlp.gate.weight"]) != 1 {
+		t.Fatal(g)
+	}
+}
