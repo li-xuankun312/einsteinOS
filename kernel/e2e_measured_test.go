@@ -298,3 +298,21 @@ func TestKernelUnportedHoldsNoKernelTheRunWhoseTokensAgreeLaunched(t *testing.T)
 		t.Fatalf("held: %v", texts)
 	}
 }
+
+// a judged run whose tokens agreed keeps no module: an unjudged run after it does not put it away
+func TestAnUnjudgedRunDoesNotPutAwayOneWhoseTokensAgreed(t *testing.T) {
+	oldDir := e2eMeasureDir
+	dir := t.TempDir()
+	e2eMeasureDir = func() string { return dir }
+	t.Cleanup(func() {
+		e2eMeasureDir = oldDir
+		e2eMeasureMu.Lock()
+		delete(e2eMeasureBy, "uok")
+		e2eMeasureMu.Unlock()
+	})
+	keepE2EMeasure("uok", e2eMeasure{At: time.Now(), Kernels: map[string]bool{"k": true}, TokensAgree: true, Modules: map[string]e2eModule{}})
+	noteE2EMeasure("uok", EvalBenchRun{Kernels: []string{"other"}}, false, time.Now())
+	if m, _ := e2eMeasureOf("uok"); !m.TokensAgree || !m.Kernels["k"] {
+		t.Fatalf("%+v", m)
+	}
+}
