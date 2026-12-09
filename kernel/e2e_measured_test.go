@@ -272,3 +272,29 @@ func TestARefusalSaysTheRunsSinceItsMeasureWereNotJudged(t *testing.T) {
 		t.Fatal(why)
 	}
 }
+
+// 12/09 15:25:16 the run's 8 tokens were the implementation's and kernel_unported held kernels it had
+// launched, for rows naming reference kernels of other signatures: such a kernel is not held
+func TestAKernelTheRunWhoseTokensAgreeLaunchedIsNotHeld(t *testing.T) {
+	e2eMeasuredForTest(t, "uint_ok", true, []string{"q35_kv_append_bf16_kernel"}, nil, nil, nil)
+	if !e2eOwnByTokens("uint_ok", "q35_kv_append_bf16_kernel") || e2eOwnByTokens("uint_ok", "never_launched_kernel") {
+		t.Fatal("launched by a run whose tokens agree, and only that")
+	}
+	e2eMeasuredForTest(t, "uint_ok", false, []string{"q35_kv_append_bf16_kernel"}, nil, nil, nil)
+	if e2eOwnByTokens("uint_ok", "q35_kv_append_bf16_kernel") {
+		t.Fatal("a run whose tokens do not agree")
+	}
+}
+
+// the gate itself: the integration unit's kernel launched by a run whose tokens agree is not held
+func TestKernelUnportedHoldsNoKernelTheRunWhoseTokensAgreeLaunched(t *testing.T) {
+	in := GateInput{UnitID: "uint_tok", PortFiles: map[string]bool{}, RowKernels: map[string]map[string]bool{},
+		Kernels: map[string][]string{"src/driver/q35_attn.cu": {"q35_kv_append_bf16_kernel"}}}
+	if kinds, _ := unitGatesAll(in); !hasString(kinds, "kernel_unported") {
+		t.Fatalf("no run measured: %v", kinds)
+	}
+	e2eMeasuredForTest(t, "uint_tok", true, []string{"q35_kv_append_bf16_kernel"}, nil, nil, nil)
+	if kinds, texts := unitGatesAll(in); hasString(kinds, "kernel_unported") {
+		t.Fatalf("held: %v", texts)
+	}
+}

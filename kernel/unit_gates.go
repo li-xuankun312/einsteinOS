@@ -268,6 +268,12 @@ func unitGatesAll(in GateInput) (kinds, texts []string) {
 				if in.RowKernels != nil && copies[f+"\t"+symbolBase(k)] {
 					continue
 				}
+				// a kernel of the port's own the unit's last judged end-to-end run launched, that run's
+				// tokens being what the model's implementation generates, is not held, its row or none
+				// (e2eOwnByTokens)
+				if in.RowKernels != nil && e2eOwnByTokens(in.UnitID, k) {
+					continue
+				}
 				if !in.OtherPorted[f][symbolBase(k)] && !(in.RowKernels != nil && in.RowKernels[f][symbolBase(k)]) {
 					own = append(own, k)
 				}

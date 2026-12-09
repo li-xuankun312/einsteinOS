@@ -439,3 +439,13 @@ func e2eRowStale(m e2eMeasure) string {
 	}
 	return fmt.Sprintf(e2eRowStaleFmt, m.UnjudgedAt.Format("15:04:05"), m.UnjudgedWhy)
 }
+
+// e2eOwnByTokens: whether the unit's last judged end-to-end run launched kernel and generated the
+// tokens the model's implementation generates — a kernel of the port's own then counts as measured
+// by the whole model, whatever row of the port map names it. 12/09 15:25:16 generate_cli's 8 tokens
+// were the implementation's at 5.32 tok/s, and kernel_unported held q35_attn.cu's three kernels and
+// bf16_moe_gu_kernel, launched by that run, for rows naming reference kernels of other signatures.
+func e2eOwnByTokens(unitID, kernel string) bool {
+	m, ok := e2eMeasureOf(unitID)
+	return ok && m.TokensAgree && m.Kernels[symbolBase(kernel)]
+}
