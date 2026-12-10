@@ -80,3 +80,35 @@ func TestAVerdictWithoutAPathIsAttributedByTheDefinitionItNames(t *testing.T) {
 		t.Fatalf("blames: %v", b)
 	}
 }
+
+// 12/10 12:17:42 the integration unit's verdict named no file and no definition; its word
+// "commit" was taken for the commit of src/core/verify.cpp, written by unit u52d156705c, which
+// was reopened. A word of prose names a definition only when the verdict writes it as code; a
+// name only code has is still attributed.
+func TestAWordOfProseInAVerdictIsNotTakenForADefinition(t *testing.T) {
+	entries := []portMapEntry{
+		{Unit: "u52d156705c", File: "src/core/verify.cpp", Sym: "commit"},
+		{Unit: "u41e2bf114f", File: "src/prefill/kernels.cu", Sym: "gr_norm"},
+	}
+	files := map[string]string{
+		"src/core/verify.cpp":    "int commit(Window* w, int n) {\n    return w->accept(n);\n}\n",
+		"src/prefill/kernels.cu": "int gr_norm(const float* x, float* out, int T, float eps) {\n    return 0;\n}\n",
+	}
+	read := func(f string) string { return files[f] }
+	verdict := "dev session only hand-edited the port map and build.sh (no code ported, unmeasured/duplicated mappings, commit never pushed or verified by the kernel, and an attempt to use withheld push credentials)"
+	if owners := reviewSymbolOwners(verdict, entries, read); len(owners) != 0 {
+		t.Fatalf("a verdict of prose was attributed to %v", owners)
+	}
+	for _, v := range []string{
+		"`commit` accepts n tokens without checking the window's bound",
+		"commit() accepts n tokens without checking the window's bound",
+		"Window::commit accepts n tokens without checking the window's bound",
+	} {
+		if owners := reviewSymbolOwners(v, entries, read); len(owners["src/core/verify.cpp"]) != 1 {
+			t.Fatalf("%q writes commit as code: owners %v", v, owners)
+		}
+	}
+	if owners := reviewSymbolOwners("gr_norm normalizes jointly over all 4 streams", entries, read); len(owners["src/prefill/kernels.cu"]) != 1 {
+		t.Fatalf("a name only code has: owners %v", owners)
+	}
+}

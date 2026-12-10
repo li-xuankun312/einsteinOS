@@ -141,6 +141,25 @@ func reviewBlames(unitID string, owners map[string][]string) []string {
 // reviewIdentRe: a name a verdict can mention (gr_norm, kv_append, gdn_recurrence).
 var reviewIdentRe = regexp.MustCompile(`[A-Za-z_][A-Za-z0-9_]{2,}`)
 
+// reviewPlainWordRe: a word of prose — letters only, none but the first upper case.
+var reviewPlainWordRe = regexp.MustCompile(`^[A-Za-z][a-z]+$`)
+
+// reviewPlainWord: whether w, a name reviewIdentRe found in a verdict, is a word of prose
+// (commit, push, attempt) rather than a name only code has (gr_norm, kvAppend, q8_0).
+func reviewPlainWord(w string) bool { return reviewPlainWordRe.MatchString(w) }
+
+// reviewWrittenAsCode: whether the verdict writes w as code — in backquotes, called (w( with
+// nothing between), or qualified (::w, w::). A word of prose names a definition only so: 12/10
+// 12:17:42 the integration unit's verdict ("… commit never pushed or verified by the kernel …")
+// named no file and no definition, and its word "commit" was taken for the commit of
+// src/core/verify.cpp in unit u52d156705c's port map, which was reopened for a verdict on the
+// integration conversation's own doing.
+func reviewWrittenAsCode(verdict, w string) bool {
+	q := regexp.QuoteMeta(w)
+	re, err := regexp.Compile("`" + q + "`" + `|\b` + q + `\(|::` + q + `\b|\b` + q + `::`)
+	return err == nil && re.MatchString(verdict)
+}
+
 // definesWithBody: src holds a definition of sym with its body — a declaration ending in ';'
 // is not one. 11/08 gr_norm is declared in include/baloon/prefill_kernels_api.hpp (unit
 // pf7b804cf95) and defined in src/prefill/kernels.cu (unit u41e2bf114f).
@@ -157,6 +176,9 @@ func definesWithBody(src, sym string) bool {
 func reviewSymbolOwners(verdict string, entries []portMapEntry, read func(file string) string) map[string][]string {
 	named := map[string]bool{}
 	for _, w := range reviewIdentRe.FindAllString(verdict, -1) {
+		if reviewPlainWord(w) && !reviewWrittenAsCode(verdict, w) {
+			continue
+		}
 		named[w] = true
 	}
 	out := map[string][]string{}
