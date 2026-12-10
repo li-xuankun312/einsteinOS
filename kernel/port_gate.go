@@ -97,7 +97,7 @@ func portMissing(ws, unitID string, syms []RefSymbol) []string {
 		if d == nil {
 			return false, false
 		}
-		return true, d[symbolBase(name)]
+		return true, d[symbolBase(name)] || definedInClassBody(texts[file], name)
 	}
 	// the integration unit's counterparts keep the reference's names: 11/26 15:07:34 its map
 	// gave port_incomplete 167 of 168 with src/kernels/bf16_gemv_parity.cpp check, reference
@@ -1798,6 +1798,71 @@ func kernelCopiedCalls(ws string, copied []string) []string {
 			}
 		}
 		out = append(out, fmt.Sprintf(kernelCopiedCallFmt, file, k, at, unit, theirName, theirFile, by))
+	}
+	return out
+}
+
+// definedInClassBody: whether text defines name, a member written Class::method, with its body
+// inside the body of a top-level class or struct named Class — where SymbolsOf, measuring
+// top-level definitions only, does not look. 12/10 12:51:28 unit u0e60a9f272 was reopened with
+// src/spec/controller.cpp Controller::choose → include/baloon/spec_controller.hpp
+// Controller::choose "not defined in that file": the header defines it at its line 215, in the
+// body of class Controller.
+func definedInClassBody(text, name string) bool {
+	i := strings.LastIndex(name, "::")
+	if i < 0 {
+		return false
+	}
+	cls, method := symbolBase(name[:i]), name[i+2:]
+	body, ok := classBodiesOf(stripCComments(text))[cls]
+	if !ok {
+		return false
+	}
+	re, err := regexp.Compile(`\b` + regexp.QuoteMeta(method) + `\s*\([^;{}]*\)\s*(?:const\s*)?(?:noexcept\s*)?(?:override\s*)?(?:final\s*)?\{`)
+	return err == nil && re.MatchString(body)
+}
+
+// classBodiesOf: the text between the braces of each top-level class, struct or union definition
+// of text (comments stripped), by its name. Namespace and extern "C" blocks are transparent, as
+// in topLevelStatements; preprocessor lines are dropped.
+func classBodiesOf(text string) map[string]string {
+	var lines []string
+	for _, l := range strings.Split(text, "\n") {
+		if !strings.HasPrefix(strings.TrimSpace(l), "#") {
+			lines = append(lines, l)
+		}
+	}
+	src := strings.Join(lines, "\n")
+	out := map[string]string{}
+	var cur strings.Builder
+	for i := 0; i < len(src); i++ {
+		switch c := src[i]; c {
+		case '{':
+			head := strings.Join(strings.Fields(cur.String()), " ")
+			cur.Reset()
+			if strings.HasPrefix(head, "namespace") || strings.HasPrefix(head, `extern "C"`) {
+				continue
+			}
+			end, depth := len(src), 0
+			for j := i; j < len(src); j++ {
+				if src[j] == '{' {
+					depth++
+				} else if src[j] == '}' {
+					if depth--; depth == 0 {
+						end = j
+						break
+					}
+				}
+			}
+			if m := symTypeRe.FindStringSubmatch(head); m != nil && end > i {
+				out[m[1]] += src[i+1 : end]
+			}
+			i = end
+		case '}', ';':
+			cur.Reset()
+		default:
+			cur.WriteByte(c)
+		}
 	}
 	return out
 }
