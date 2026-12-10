@@ -1048,6 +1048,20 @@ func (r *devRun) reviewUnit(unit DevPlanNode, idx, total int, convID string, st 
 	plan := r.plan
 	plan.TakeReviewPending(unit.ID)
 	st = reviewStatus(st, unit.ID, r.shown(unit))
+	// what the unit's own files did to the other passed units, measured on the branch it was
+	// merged into (review_others.go)
+	if dir, err := devUnitCloneDir(r.devRepo, unit.ID); err == nil {
+		if tree, err := branchTree(dir, r.branch); err == nil {
+			port, build := reviewOthersFacts(plan, unit.ID, tree, devUnitPriorFiles(dir, r.branch, unit.ID), r.shown, readBuildMemo)
+			os.RemoveAll(tree)
+			if len(port) > 0 {
+				st["other_units_port"] = strings.Join(port, "\n")
+			}
+			if len(build) > 0 {
+				st["other_units_build"] = strings.Join(build, "\n")
+			}
+		}
+	}
 	du := devUnitFromNode(unit, r.sections)
 	if convID != "" {
 		st["dev_conv"] = convID
