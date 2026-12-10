@@ -316,3 +316,28 @@ func TestAnUnjudgedRunDoesNotPutAwayOneWhoseTokensAgreed(t *testing.T) {
 		t.Fatalf("%+v", m)
 	}
 }
+
+// 12/09 15:57:48 and 12/10 01:56:26 the runs' tokens agreed at 5.28 and 1.88 tok/s: what is kept of
+// a run holds the rate the kernel measured for it
+func TestTheRateTheKernelMeasuredIsKeptWithTheRun(t *testing.T) {
+	t.Setenv("EINSTEINOS_CRASH_DIR", t.TempDir())
+	e2eMeasureMu.Lock()
+	delete(e2eMeasureBy, "urate")
+	e2eMeasureMu.Unlock()
+	at := time.Date(2026, 12, 9, 15, 57, 48, 0, time.Local)
+	br := EvalBenchRun{Kernels: []string{"k"}, Metrics: []Metric{{Label: "other", Value: 99}, {Label: e2eMeasuredLabel, Value: 5.28, Unit: "tok/s"}}}
+	noteE2EMeasure("urate", br, false, at)
+	m, ok := e2eMeasureOf("urate")
+	if !ok || m.Rate != 5.28 {
+		t.Fatalf("%+v %v", m, ok)
+	}
+	e2eMeasureMu.Lock()
+	delete(e2eMeasureBy, "urate")
+	e2eMeasureMu.Unlock()
+	if m, ok := e2eMeasureOf("urate"); !ok || m.Rate != 5.28 {
+		t.Fatalf("read back after a restart: %+v %v", m, ok)
+	}
+	if r := e2eRateOf(EvalBenchRun{}); r != 0 {
+		t.Fatal(r)
+	}
+}

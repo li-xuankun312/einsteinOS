@@ -41,6 +41,10 @@ type e2eMeasure struct {
 	// the last run after this one whose tokens were not judged, and the first gate it failed
 	UnjudgedAt  time.Time
 	UnjudgedWhy string
+	// Rate: the tok/s the kernel measured for the run's generated tokens (e2eMeasuredLabel), 0
+	// when it measured none. 12/09 15:57:48 and 12/10 01:56:26 the runs' tokens agreed at 5.28 and
+	// 1.88 tok/s, and what was kept of either held no rate to tell them apart by
+	Rate float64 `json:",omitempty"`
 }
 
 var (
@@ -52,7 +56,7 @@ var (
 // and the judge's values it left (evalTokensAgreed, evalJudgeModules, evalJudgeHidden) are br's;
 // otherwise only the kernels are kept.
 func noteE2EMeasure(unitID string, br EvalBenchRun, judged bool, at time.Time) {
-	m := e2eMeasure{At: at, Kernels: map[string]bool{}, Generated: len(br.GeneratedIDs), Modules: map[string]e2eModule{}, Pos: -1}
+	m := e2eMeasure{At: at, Kernels: map[string]bool{}, Generated: len(br.GeneratedIDs), Modules: map[string]e2eModule{}, Pos: -1, Rate: e2eRateOf(br)}
 	for _, k := range br.Kernels {
 		m.Kernels[symbolBase(k)] = true
 	}
@@ -113,6 +117,16 @@ func noteE2EMeasure(unitID string, br EvalBenchRun, judged bool, at time.Time) {
 		}
 	}
 	keepE2EMeasure(unitID, m)
+}
+
+// e2eRateOf: the rate the kernel measured for br's generated tokens, 0 when it measured none.
+func e2eRateOf(br EvalBenchRun) float64 {
+	for _, m := range br.Metrics {
+		if m.Label == e2eMeasuredLabel {
+			return m.Value
+		}
+	}
+	return 0
 }
 
 // e2eMeasureDir: where what a unit's last end-to-end run measured is kept across a restart — the
