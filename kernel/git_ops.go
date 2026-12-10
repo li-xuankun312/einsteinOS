@@ -196,6 +196,7 @@ func GitCloneOrReuse(ownerRepo, dir string) error {
 		log.Printf("git_clone_or_reuse: %s cloned (attempt %d, %s)", ownerRepo, attempt, transport)
 		return nil
 	}
+	gitProbeAsync(ownerRepo, fmt.Sprintf("%d attempt(s) of a sync ended without one (%v)", attempts, lastErr))
 	return fmt.Errorf("GitCloneOrReuse %s failed after %d attempts: %v", ownerRepo, attempts, lastErr)
 }
 

@@ -22,6 +22,7 @@ func TestMain(m *testing.M) {
 		e2eMeasureDir = func() string { return filepath.Join(dir, "e2e_measured") }
 		e2eAgreedDir = func() string { return filepath.Join(dir, "e2e_agreed") }
 	}
+	gitProbeFn = func(string, string) {} // a failed sync in a test measures no network
 	state := ""
 	if home, err := os.UserHomeDir(); err == nil {
 		state = filepath.Join(home, ".einsteinOS")
