@@ -322,3 +322,33 @@ func TestAPassedUnitLeavesNoBestBranchBehind(t *testing.T) {
 		t.Fatal("not on the dev branch")
 	}
 }
+
+// 12/09 15:36:13 the moe part started eleven minutes after the run of 15:25:16 generated the
+// implementation's tokens at 5.32 tok/s, with its scope and no word of that run: a part starting
+// is told the mirror's files are that tree's, or which of them differ from it
+func TestAPartStartingIsToldOfTheTreeWhoseTokensAgreed(t *testing.T) {
+	e2eAgreedMu.Lock()
+	delete(e2eAgreedBy, "upb")
+	delete(e2eAgreedParkBy, "upb")
+	e2eAgreedMu.Unlock()
+	mirror := t.TempDir()
+	write(t, mirror, "src/kernels/gpu/moe_bf16_layer.cu", "fast\n")
+	write(t, mirror, "src/driver/q35_attn.cu", "attn\n")
+	if s := e2eAgreedPartBlock("upb", mirror); s != "" {
+		t.Fatalf("no tree whose tokens agreed: %s", s)
+	}
+	snap, err := snapshotTree(mirror)
+	if err != nil {
+		t.Fatal(err)
+	}
+	noteE2EAgreedTree("upb", snap, time.Date(2026, 12, 9, 15, 25, 16, 0, time.Local), 5.32)
+	s := e2eAgreedPartBlock("upb", mirror)
+	if !strings.Contains(s, "the unit's files are those of the tree the end-to-end run of the verification at 15:25:16 ran on") || !strings.Contains(s, "at 5.32 tok/s") {
+		t.Fatal(s)
+	}
+	write(t, mirror, "src/kernels/gpu/moe_bf16_layer.cu", "rewritten\n")
+	s = e2eAgreedPartBlock("upb", mirror)
+	if !strings.Contains(s, "1 file(s) of the unit differ") || !strings.Contains(s, "src/kernels/gpu/moe_bf16_layer.cu: differs from it") {
+		t.Fatal(s)
+	}
+}

@@ -867,7 +867,8 @@ func startIntegrationParts(unitID, parent string, parts []string, body string, f
 	quotaRestarts := map[string]int{} // part -> the times it was started again for its account's quota
 	prompts := map[string]string{}    // addr -> the prompt its part was started with
 	start := func(part string) (SpawnResult, bool) {
-		prompt := spawnPrompt(parent, "work", part, body+partFilesOf(unitID, part, files)+partSharedBlock(unitID))
+		// read at each start: a part started again after a run whose tokens agreed is told of it
+		prompt := spawnPrompt(parent, "work", part, body+partFilesOf(unitID, part, files)+partSharedBlock(unitID)+e2eAgreedPartBlock(unitID, mirror))
 		res, err := spawnConvWith(parent, "work", prompt, kernelPartPolicy(parent))
 		if err != nil {
 			log.Printf(integrationPartsLogFmt, unitID, 0, len(parts), shortID(parent), fmt.Sprintf("%q: %v", part, err))

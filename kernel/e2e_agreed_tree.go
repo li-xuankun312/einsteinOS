@@ -245,6 +245,36 @@ func mirrorText(mirror string) func(string) (string, bool) {
 	}
 }
 
+// %[1]s when the verification was, %[2]s its rate (e2eAgreedRateFmt) or ""
+const e2eAgreedSameFmt = "\n[THE UNIT'S LAST TREE WHOSE TOKENS WERE THE IMPLEMENTATION'S — measured from the mirror]\nthe unit's files are those of the tree the end-to-end run of the verification at %[1]s ran on, generating the tokens the model's implementation generates%[2]s\n"
+
+// e2eAgreedPartBlock: what a part's conversation is given, as it starts, of the unit's tree whose
+// tokens agreed — that the mirror's files are that tree's, or which of them differ from it now
+// ("" when the unit has none). 12/09 15:36:13 the moe part's conversation 119be29f started, eleven
+// minutes after the run of 15:25:16 generated the implementation's tokens at 5.32 tok/s, with its
+// scope and no word of that run, and at 16:04:42 to 16:05:34 rewrote the router's input and the
+// combine of src/kernels/gpu/moe_bf16_layer.cu for that scope; the verifications of 16:15 to
+// 17:16 failed to compile.
+func e2eAgreedPartBlock(unitID, mirror string) string {
+	t, ok := e2eAgreedTreeOf(unitID)
+	if !ok || mirror == "" {
+		return ""
+	}
+	now, err := snapshotTree(mirror)
+	if err != nil {
+		return ""
+	}
+	none := func(string) (string, bool) { return "", false }
+	if s := e2eAgreedSince(unitID, now, none, mirrorText(mirror), 0); s != "" {
+		return s
+	}
+	rate := ""
+	if t.Rate > 0 {
+		rate = fmt.Sprintf(e2eAgreedRateFmt, t.Rate)
+	}
+	return fmt.Sprintf(e2eAgreedSameFmt, t.At.Format("15:04:05"), rate)
+}
+
 // keepVerifiedDelta copies the files of the delta a verification is about to build (deltaFiles: a
 // removed file's digest is "") out of the mirror, so the tree pushed when its tokens agree is the
 // one its run built, not the mirror as the conversations went on writing it while the build ran.
