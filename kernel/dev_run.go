@@ -544,7 +544,9 @@ func (r *devRun) runUnit(unit DevPlanNode, idx, total int) (stdout string, passe
 		return r.reviewUnit(unit, idx, total, "", st, "")
 	}
 
+	endWait := gitWaitBegin(r.devRepo, "unit "+unit.ID, fmt.Sprintf(gitUnitWaitNextFmt, baseRef))
 	cloneDir, err := devUnitCloneDir(r.devRepo, unit.ID)
+	endWait()
 	if err != nil {
 		log.Printf("dev_run: %s no local clone: %v", r.repo, err)
 		return "", false, true

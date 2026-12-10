@@ -109,6 +109,7 @@ const gitProbeRunningFmt = "git_probe: %[1]s: %[2]s — the way to GitHub is bei
 // it; a measuring of the same repository already running is not started twice — units side by
 // side end their rounds of attempts in the same minutes.
 func gitProbeAsync(ownerRepo, what string) {
+	log.Printf(gitWaitToldFmt, ownerRepo, what, gitWaitTold(ownerRepo, time.Now()))
 	gitProbeMu.Lock()
 	if since, ok := gitProbeRunning[ownerRepo]; ok {
 		gitProbeMu.Unlock()
