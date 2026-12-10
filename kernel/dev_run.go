@@ -651,8 +651,12 @@ func (r *devRun) runUnit(unit DevPlanNode, idx, total int) (stdout string, passe
 					} else if err := commitDelta(cloneDir, r.devRepo, baseRef, best, held, heldChanged, heldRemoved, msg); err != nil {
 						log.Printf(e2eAgreedBestFailedLogFmt, r.repo, unit.ID, best, err)
 					} else {
-						noteE2EAgreedPark(unit.ID, best, KernelPushed(r.devRepo, best), startedAt)
+						sha := KernelPushed(r.devRepo, best)
+						noteE2EAgreedPark(unit.ID, best, sha, startedAt)
 						log.Printf(e2eAgreedParkFmt, best, startedAt.Format("15:04:05"), r.repo, unit.ID)
+						// the plan's tree to continue from is this push (e2e_agreed_tree.go)
+						noteBestInProgress(plan, unit.ID, o.Result, best, sha)
+						devPlanSave(r.repo, r.devRepo, r.branch, plan, fmt.Sprintf("plan: %s tree whose tokens agreed pushed to %s", unit.ID, best))
 					}
 				}
 			}

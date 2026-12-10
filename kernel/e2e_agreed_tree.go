@@ -275,6 +275,19 @@ func e2eAgreedPartBlock(unitID, mirror string) string {
 	return fmt.Sprintf(e2eAgreedSameFmt, t.At.Format("15:04:05"), rate)
 }
 
+// noteBestInProgress: the plan's tree a stopped attempt of the unit continues from is the commit the
+// tree whose tokens agreed was just pushed as, on the unit's best branch. Kept in memory alone, the
+// plan's commit for that branch is an earlier one, and the push is set back as not the kernel's at
+// the next start (keepKernelWip): 12/10 05:50:36 the tree whose run of 05:13:44 agreed at 5.29 tok/s
+// was pushed to the best branch as 748d4b50, the plan still held ec355e3d, and at 06:05:47 the
+// branch was set back to ec355e3d.
+func noteBestInProgress(plan *DevPlan, unitID string, res VerifyResult, best, sha string) {
+	if plan == nil || sha == "" {
+		return
+	}
+	plan.NoteInProgress(unitID, parkedTreeFailure(res, best, sha))
+}
+
 // keepVerifiedDelta copies the files of the delta a verification is about to build (deltaFiles: a
 // removed file's digest is "") out of the mirror, so the tree pushed when its tokens agree is the
 // one its run built, not the mirror as the conversations went on writing it while the build ran.

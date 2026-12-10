@@ -381,3 +381,22 @@ func TestARunComparedWithNothingIsComparedWithTheUnitsFastestRunWhoseTokensAgree
 		t.Fatal("a run without the kernel's rate is not compared")
 	}
 }
+
+// 12/10 05:50:36 the tree whose tokens agreed was pushed to the best branch as 748d4b50, the plan
+// still held ec355e3d, and at 06:05:47 the branch was set back as not the kernel's: the push is the
+// plan's tree to continue from
+func TestTheBestBranchsPushIsThePlansTreeToContinueFrom(t *testing.T) {
+	const unit = "ubip"
+	best := devBestBranch("einsteinOS/dev-c880662efd", unit)
+	plan := &DevPlan{}
+	plan.NoteInProgress(unit, DevFailure{Kind: "kernel_unported", BaseRef: best, BaseSHA: "ec355e3d"})
+	noteBestInProgress(plan, unit, VerifyResult{Gate: GateNothingCompared, GateText: GateNothingCompared + ": nothing"}, best, "748d4b50")
+	f := plan.ResumeFrom(unit)
+	if f.BaseRef != best || f.BaseSHA != "748d4b50" || f.Kind != GateNothingCompared {
+		t.Fatalf("%+v", f)
+	}
+	noteBestInProgress(plan, unit, VerifyResult{}, best, "")
+	if plan.ResumeFrom(unit).BaseSHA != "748d4b50" {
+		t.Fatal("a push whose commit is unknown leaves the plan as it was")
+	}
+}
