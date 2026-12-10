@@ -1,6 +1,7 @@
 package kernel
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -419,5 +420,35 @@ func TestAFailedCompileInASharedFileGoesWholeToThePartsThatChangedIt(t *testing.
 	defer u.mu.Unlock()
 	if got := u.sharedChangedBy(moe); len(got) != 1 || got[0] != "include/baloon/q35_gdn.hpp" {
 		t.Fatalf("a shared file a part removed is one it changed: %v", got)
+	}
+}
+
+// 12/09 15:25:16 the run's 8 tokens were the implementation's at 5.32 tok/s, and a part's share of
+// the run ended at the line saying how long e2e.sh ran: the rate's and the tokens' lines are kept
+func TestAPartsShareOfTheRunKeepsItsRateAndWhetherItsTokensAgree(t *testing.T) {
+	resetMirrorUnits()
+	defer resetMirrorUnits()
+	defer registerMirrorVerify("urt2", nil)
+	dir := t.TempDir()
+	registerMirrorVerify("urt2", func() (bool, string) { return false, "" })
+	noteMirrorConv("urt2", dir, "b0979ba4", "")
+	noteMirrorConv("urt2", dir, "dfeb4bc3", "attn: the decode step")
+	noteMirrorPartFiles("urt2", map[string][]string{"attn": {"src/driver/q35_attn.cu"}})
+	report := "compile=pass smoke=pass gate=kernel_unported\n" +
+		"kernel_unported: 1 file(s): src/kernels/gpu/moe_bf16_layer.cu (bf16_moe_gu_kernel)\n" +
+		"kernel_copied: src/x.cu k\n" +
+		e2ePreviewHead + "kernel_unported FAIL — the unit does not pass on it]\n" +
+		".einsteinOS/verify/u/e2e.sh ran 1m3s; the most of the model a process of it took in: 66.97 GiB of 66.97 GiB\n" +
+		fmt.Sprintf(e2ePreviewRateFmt, 5.324880494296607, "tok/s", 1, 8) + ", over the 1.31 s between the runner's first and last \"logits:\" line\n" +
+		"  pid 7723 build/generate_cli: took in 66.97 GiB" +
+		fmt.Sprintf(e2ePreviewTokensAgreeFmt, 8, "Qwen3_5MoeForCausalLM") + "\n" +
+		"the 3 file(s) this was run on, the only ones the kernel has from you:\na\nb\nc\n"
+	noteMirrorVerifyGates("urt2", []string{"kernel_unported", "kernel_copied"})
+	mirrorVerifyShare("urt2", report)
+	got := MirrorCommand("dfeb4bc3", func() string { return "" })
+	if !strings.Contains(got, "5.324880494296607 tok/s, measured by the kernel;") ||
+		!strings.Contains(got, "the 8 generated token(s) are those the model's implementation generates (Qwen3_5MoeForCausalLM)") ||
+		!strings.Contains(got, "e2e.sh ran 1m3s") || strings.Contains(got, "pid 7723") {
+		t.Fatalf("%q", got)
 	}
 }

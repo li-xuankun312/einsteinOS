@@ -42,11 +42,14 @@ const (
 	// e2ePreviewHead: where the run's text begins in a report
 	e2ePreviewHead = "[THE END-TO-END RUN, MEASURED WHILE "
 	// %[1]g the rate, %[2]s its unit, %[3]d prompt tokens, %[4]d generated tokens
-	e2ePreviewRateFmt = "%[1]g %[2]s, measured by the kernel; prompt %[3]d token(s), generated %[4]d"
+	e2ePreviewRateFmt = "%[1]g %[2]s" + e2ePreviewRateWords + " prompt %[3]d token(s), generated %[4]d"
+	// e2ePreviewRateWords: the words of the rate's line, which a part's share keeps (mirror_verify.go)
+	e2ePreviewRateWords = ", measured by the kernel;"
 	// %[1]s the script, %[2]s how long it ran, %[3]s the most a process took in, %[4]s the model's size
 	e2ePreviewSpanFmt = "%[1]s ran %[2]s; the most of the model a process of it took in: %[3]s of %[4]s\n"
 	// %[1]s the first gate of the evaluation the run would fail, %[2]s its text
-	e2ePreviewGateFmt = "no rate measured; the evaluation would fail %[1]s: %[2]s"
+	e2ePreviewGateFmt = e2ePreviewNoRate + "; the evaluation would fail %[1]s: %[2]s"
+	e2ePreviewNoRate  = "no rate measured"
 )
 
 // e2ePreview runs the unit's end-to-end script when compile and smoke passed and every failed
@@ -102,7 +105,7 @@ func e2ePreview(ws, unitID string, res VerifyResult) string {
 		}
 	}
 	if !strings.Contains(measured, "measured by the kernel") && !strings.Contains(measured, "the evaluation would fail") {
-		measured += "no rate measured"
+		measured += e2ePreviewNoRate
 	}
 	// whether what it generated is the model's: the evaluation's last gates, run on the tokens
 	// measured here. 12/07 05:54:38 build/gen_run12 generated 8 tokens at a rate the kernel
@@ -134,9 +137,11 @@ func e2ePreview(ws, unitID string, res VerifyResult) string {
 
 const (
 	// %[1]d the tokens, %[2]s the model's implementation
-	e2ePreviewTokensAgreeFmt = "\nthe %[1]d generated token(s) are those the model's implementation generates (%[2]s)"
+	e2ePreviewTokensAgreeFmt   = "\nthe %[1]d" + e2ePreviewTokensAgreeWords + " (%[2]s)"
+	e2ePreviewTokensAgreeWords = " generated token(s) are those the model's implementation generates"
 	// %[1]s the gate, %[2]s its text
-	e2ePreviewTokensGateFmt = "\nthe generated tokens, as the evaluation will judge them — %[1]s: %[2]s"
+	e2ePreviewTokensGateFmt = "\n" + e2ePreviewTokensJudged + "%[1]s: %[2]s"
+	e2ePreviewTokensJudged  = "the generated tokens, as the evaluation will judge them — "
 )
 
 // e2ePreviewTokens: the evaluation's judgment of the tokens the run generated — that it printed

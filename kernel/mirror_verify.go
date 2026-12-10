@@ -216,9 +216,21 @@ func mirrorVerifyPartNews(unitID, conv string, files []string, resolve ...func(s
 			}
 		}
 		if !named {
+			// its heading and first line, and the lines saying what the run measured of the whole
+			// model — its rate, or why none, and whether its tokens are the implementation's.
+			// 12/09 15:25:16 the run's 8 tokens were the implementation's at 5.32 tok/s, and a part's
+			// share of the run ended at the line saying how long e2e.sh ran: the lines after it,
+			// the rate's and the tokens', were left out with the processes' lines
 			head, rest, _ := strings.Cut(run, "\n")
-			verdict, _, _ := strings.Cut(rest, "\n")
-			run = head + "\n" + verdict + "\n"
+			lines := strings.Split(rest, "\n")
+			kept := []string{head}
+			for i, l := range lines {
+				if i == 0 || strings.Contains(l, e2ePreviewRateWords) || strings.HasPrefix(l, e2ePreviewNoRate) ||
+					strings.Contains(l, e2ePreviewTokensAgreeWords) || strings.HasPrefix(l, e2ePreviewTokensJudged) {
+					kept = append(kept, l)
+				}
+			}
+			run = strings.Join(kept, "\n") + "\n"
 		}
 		tail = run + tail
 	}
