@@ -1,7 +1,10 @@
 package kernel
 
 import (
+	"encoding/json"
 	"fmt"
+	"os"
+	"path/filepath"
 	"sort"
 	"strings"
 	"sync"
@@ -56,6 +59,7 @@ func wholeTreeOf(base fileDigest, delta map[string]string) map[string]string {
 func noteE2EAgreedTree(unitID string, files map[string]string, at time.Time, rate float64) bool {
 	e2eAgreedMu.Lock()
 	defer e2eAgreedMu.Unlock()
+	e2eAgreedLoadLocked(unitID)
 	if t, had := e2eAgreedBy[unitID]; had && rate < t.Rate {
 		return false
 	}
@@ -66,14 +70,79 @@ func noteE2EAgreedTree(unitID string, files map[string]string, at time.Time, rat
 	e2eAgreedBy[unitID] = e2eAgreedTree{At: at, Files: kept, Rate: rate}
 	// where an earlier tree was parked is that tree's, not this one's
 	delete(e2eAgreedParkBy, unitID)
+	e2eAgreedWriteLocked(unitID)
 	return true
 }
 
 func e2eAgreedTreeOf(unitID string) (e2eAgreedTree, bool) {
 	e2eAgreedMu.Lock()
 	defer e2eAgreedMu.Unlock()
+	e2eAgreedLoadLocked(unitID)
 	t, ok := e2eAgreedBy[unitID]
 	return t, ok
+}
+
+// e2eAgreedDir: where the unit's tree whose tokens agreed, and where it was parked, are kept across
+// a restart — the crash directory when one is set, else ~/.einsteinos/e2e_agreed. 12/09 15:57:48
+// the tokens agreed at 5.28 tok/s and what was kept of that tree was the process's own: the
+// restart of 12/10 01:41 began with none.
+var e2eAgreedDir = func() string {
+	if d := crashDir(); d != "" {
+		return filepath.Join(d, "e2e_agreed")
+	}
+	h, err := os.UserHomeDir()
+	if err != nil {
+		return ""
+	}
+	return filepath.Join(h, ".einsteinos", "e2e_agreed")
+}
+
+// e2eAgreedKept: what e2eAgreedDir holds for a unit.
+type e2eAgreedKept struct {
+	Tree e2eAgreedTree
+	Park e2eAgreedPark
+}
+
+// e2eAgreedLoaded: the units whose file was read (or found missing) in this process.
+var e2eAgreedLoaded = map[string]bool{}
+
+// e2eAgreedLoadLocked reads the unit's kept tree and park back from e2eAgreedDir, once a process.
+func e2eAgreedLoadLocked(unitID string) {
+	if e2eAgreedLoaded[unitID] {
+		return
+	}
+	e2eAgreedLoaded[unitID] = true
+	if _, had := e2eAgreedBy[unitID]; had {
+		return
+	}
+	d := e2eAgreedDir()
+	if d == "" {
+		return
+	}
+	b, err := os.ReadFile(filepath.Join(d, unitID+".json"))
+	if err != nil {
+		return
+	}
+	var k e2eAgreedKept
+	if json.Unmarshal(b, &k) != nil || len(k.Tree.Files) == 0 {
+		return
+	}
+	e2eAgreedBy[unitID] = k.Tree
+	if k.Park.Branch != "" {
+		e2eAgreedParkBy[unitID] = k.Park
+	}
+}
+
+// e2eAgreedWriteLocked writes the unit's kept tree and park to e2eAgreedDir.
+func e2eAgreedWriteLocked(unitID string) {
+	t, had := e2eAgreedBy[unitID]
+	d := e2eAgreedDir()
+	if !had || d == "" || os.MkdirAll(d, 0o755) != nil {
+		return
+	}
+	if b, err := json.Marshal(e2eAgreedKept{Tree: t, Park: e2eAgreedParkBy[unitID]}); err == nil {
+		_ = os.WriteFile(filepath.Join(d, unitID+".json"), b, 0o644)
+	}
 }
 
 const (
@@ -157,7 +226,9 @@ var e2eAgreedParkBy = map[string]e2eAgreedPark{}
 // noteE2EAgreedPark keeps where the tree whose tokens agreed was parked.
 func noteE2EAgreedPark(unitID, branch, sha string, at time.Time) {
 	e2eAgreedMu.Lock()
+	e2eAgreedLoadLocked(unitID)
 	e2eAgreedParkBy[unitID] = e2eAgreedPark{Branch: branch, SHA: sha, At: at}
+	e2eAgreedWriteLocked(unitID)
 	e2eAgreedMu.Unlock()
 }
 
@@ -166,6 +237,7 @@ func noteE2EAgreedPark(unitID, branch, sha string, at time.Time) {
 func e2eAgreedParkOf(unitID string) (e2eAgreedPark, bool) {
 	e2eAgreedMu.Lock()
 	defer e2eAgreedMu.Unlock()
+	e2eAgreedLoadLocked(unitID)
 	p, ok := e2eAgreedParkBy[unitID]
 	return p, ok && p.Branch != ""
 }

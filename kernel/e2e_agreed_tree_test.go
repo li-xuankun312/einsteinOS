@@ -133,3 +133,36 @@ func TestTheTreeWhoseTokensAgreedIsToldAcrossAttemptsWithOtherBases(t *testing.T
 		t.Fatal(s)
 	}
 }
+
+// 12/09 15:57:48 the tokens agreed at 5.28 tok/s and the restart of 12/10 01:41 began with nothing
+// of that tree: the kept tree and where it was parked are read back after a restart
+func TestTheTreeWhoseTokensAgreedAndItsParkAreReadBackAfterARestart(t *testing.T) {
+	old := e2eAgreedDir
+	dir := t.TempDir()
+	e2eAgreedDir = func() string { return dir }
+	t.Cleanup(func() { e2eAgreedDir = old })
+	forget := func() {
+		e2eAgreedMu.Lock()
+		delete(e2eAgreedBy, "ur")
+		delete(e2eAgreedParkBy, "ur")
+		delete(e2eAgreedLoaded, "ur")
+		e2eAgreedMu.Unlock()
+	}
+	forget()
+	at := time.Date(2026, 12, 9, 15, 57, 48, 0, time.UTC)
+	noteE2EAgreedTree("ur", map[string]string{"moe.cu": "h1"}, at, 5.28)
+	noteE2EAgreedPark("ur", "b-wip-ur-best", "abc123", at)
+	forget() // the restart
+	k, had := e2eAgreedTreeOf("ur")
+	if !had || k.Rate != 5.28 || k.Files["moe.cu"] != "h1" || !k.At.Equal(at) {
+		t.Fatalf("%+v %v", k, had)
+	}
+	if p, had := e2eAgreedParkOf("ur"); !had || p.Branch != "b-wip-ur-best" || p.SHA != "abc123" {
+		t.Fatalf("%+v %v", p, had)
+	}
+	forget()
+	// a slower tree after the restart does not replace the one read back
+	if noteE2EAgreedTree("ur", map[string]string{"moe.cu": "h2"}, at.Add(10*time.Hour), 1.88) {
+		t.Fatal("a slower tree replaced the one kept before the restart")
+	}
+}

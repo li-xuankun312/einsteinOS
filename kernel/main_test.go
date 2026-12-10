@@ -20,6 +20,7 @@ func TestMain(m *testing.M) {
 		// 11/09 the tests built launch_probe_*.so into ~/.einsteinOS/launchprobe
 		launchProbeDir = func() string { return filepath.Join(dir, "launchprobe") }
 		e2eMeasureDir = func() string { return filepath.Join(dir, "e2e_measured") }
+		e2eAgreedDir = func() string { return filepath.Join(dir, "e2e_agreed") }
 	}
 	state := ""
 	if home, err := os.UserHomeDir(); err == nil {
