@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"sort"
 	"strings"
@@ -150,6 +151,8 @@ const (
 	e2eAgreedSinceFmt = "\n[THE UNIT'S LAST TREE WHOSE TOKENS WERE THE IMPLEMENTATION'S, AND WHAT DIFFERS FROM IT NOW — measured from the mirror]\nthe end-to-end run of the verification at %[1]s generated the tokens Qwen3_5MoeForCausalLM generates; %[2]d file(s) of the unit differ from the tree it ran on:\n%[3]s\n"
 	// %[1]s the file, %[2]d lines in, %[3]d lines out
 	e2eAgreedFileFmt = "  %[1]s: %[2]d line(s) put in, %[3]d taken out since"
+	// %[1]s the file, its lines not counted: the kept tree's text of it was not to be read
+	e2eAgreedFileUncountedFmt = "  %[1]s: differs from it"
 	// %[1]s the file
 	e2eAgreedAddedFmt   = "  %[1]s: written since, the tree whose tokens agreed had no such file"
 	e2eAgreedRemovedFmt = "  %[1]s: taken out since, the tree whose tokens agreed held it"
@@ -158,8 +161,10 @@ const (
 
 // e2eAgreedSince: what the unit's files hold now that the last tree whose tokens agreed did not
 // ("" when no such tree, or the files are its own). The lines are counted, not shown: the files
-// are the unit's own and the conversation can read them.
-func e2eAgreedSince(unitID string, now map[string]string) string {
+// are the unit's own and the conversation can read them. now holds each file's sha256; its text
+// is read by nowText, and the kept tree's by thenText (the commit it was pushed as): counted from
+// the digests, every file differing was one line put in and one taken out.
+func e2eAgreedSince(unitID string, now map[string]string, thenText, nowText func(string) (string, bool)) string {
 	t, ok := e2eAgreedTreeOf(unitID)
 	if !ok {
 		return ""
@@ -171,7 +176,13 @@ func e2eAgreedSince(unitID string, now map[string]string) string {
 		case !had:
 			apart = append(apart, fmt.Sprintf(e2eAgreedAddedFmt, f))
 		case was != c:
-			in, out := lineDelta(was, c)
+			a, okA := thenText(f)
+			b, okB := nowText(f)
+			if !okA || !okB {
+				apart = append(apart, fmt.Sprintf(e2eAgreedFileUncountedFmt, f))
+				continue
+			}
+			in, out := lineDelta(a, b)
 			apart = append(apart, fmt.Sprintf(e2eAgreedFileFmt, f, in, out))
 		}
 	}
@@ -195,6 +206,30 @@ func e2eAgreedSince(unitID string, now map[string]string) string {
 // %[1]s the repo, %[2]s the unit, %[3].2f this run's rate, %[4]s when the kept tree's run was,
 // %[5].2f its rate
 const e2eAgreedSlowerLogFmt = "dev_preverify: %[1]s unit %[2]s: the tokens of this verification's run agree at %.2[3]f tok/s; the tree kept is the one whose run at %[4]s agreed at %.2[5]f tok/s"
+
+// e2eAgreedTextIn: a file's text in the commit the unit's tree whose tokens agreed was pushed as,
+// read from cloneDir, which made that commit or fetched it with the branch.
+func e2eAgreedTextIn(cloneDir, unitID string) func(string) (string, bool) {
+	return func(f string) (string, bool) {
+		p, ok := e2eAgreedParkOf(unitID)
+		if !ok || p.SHA == "" {
+			return "", false
+		}
+		out, err := exec.Command("git", "-C", cloneDir, "show", p.SHA+":"+f).Output()
+		if err != nil {
+			return "", false
+		}
+		return string(out), true
+	}
+}
+
+// mirrorText: a file's text in the mirror.
+func mirrorText(mirror string) func(string) (string, bool) {
+	return func(f string) (string, bool) {
+		b, err := os.ReadFile(filepath.Join(mirror, filepath.FromSlash(f)))
+		return string(b), err == nil
+	}
+}
 
 // keepVerifiedDelta copies the files of the delta a verification is about to build (deltaFiles: a
 // removed file's digest is "") out of the mirror, so the tree pushed when its tokens agree is the

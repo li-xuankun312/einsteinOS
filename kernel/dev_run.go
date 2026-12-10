@@ -659,7 +659,7 @@ func (r *devRun) runUnit(unit DevPlanNode, idx, total int) (stdout string, passe
 			if held != "" {
 				os.RemoveAll(held)
 			}
-			regressed := e2eAgreedSince(unit.ID, whole) +
+			regressed := e2eAgreedSince(unit.ID, whole, e2eAgreedTextIn(cloneDir, unit.ID), mirrorText(mirror)) +
 				gatesRegressed(judged, o, string(mapThen), PortMapPath(unit.ID)) +
 				portIncompleteGrew(judged, o, string(mapThen), PortMapPath(unit.ID), r.shown(unit).Symbols) +
 				kernelUnportedGrew(judged, o, string(mapThen), PortMapPath(unit.ID)) +

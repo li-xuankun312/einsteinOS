@@ -13,7 +13,8 @@ import (
 // a tree whose tokens agreed had come before them
 func TestWhatDiffersFromTheTreeWhoseTokensAgreedIsSaid(t *testing.T) {
 	t.Cleanup(func() { e2eAgreedMu.Lock(); delete(e2eAgreedBy, "uint_ag"); e2eAgreedMu.Unlock() })
-	if s := e2eAgreedSince("uint_ag", map[string]string{"a.cu": "x\n"}); s != "" {
+	none := func(string) (string, bool) { return "", false }
+	if s := e2eAgreedSince("uint_ag", map[string]string{"a.cu": "x\n"}, none, none); s != "" {
 		t.Fatalf("no tree whose tokens agreed: %s", s)
 	}
 	at := time.Date(2026, 12, 9, 15, 57, 48, 0, time.Local)
@@ -26,14 +27,28 @@ func TestWhatDiffersFromTheTreeWhoseTokensAgreedIsSaid(t *testing.T) {
 		"src/driver/q35_attn.cu":            "a\nb\nc\n",
 		"src/kernels/gpu/moe_bf16_layer.cu": "m1\nm2\n",
 		"gone.cu":                           "g\n",
-	}); s != "" {
+	}, none, none); s != "" {
 		t.Fatalf("the same files: %s", s)
+	}
+	// the digests are the files' sha256; their text is read: the kept tree's from its commit,
+	// the mirror's from the mirror
+	then := func(f string) (string, bool) {
+		if f == "src/driver/q35_attn.cu" {
+			return "a\nb\nc\n", true
+		}
+		return "", false
+	}
+	nowText := func(f string) (string, bool) {
+		if f == "src/driver/q35_attn.cu" {
+			return "a\nb\nc\nd\ne\n", true
+		}
+		return "", false
 	}
 	s := e2eAgreedSince("uint_ag", map[string]string{
 		"src/driver/q35_attn.cu":            "a\nb\nc\nd\ne\n",
 		"src/kernels/gpu/moe_bf16_layer.cu": "m1\nm2\n",
 		"new.cu":                            "n\n",
-	})
+	}, then, nowText)
 	if !strings.Contains(s, "the verification at 15:57:48") || !strings.Contains(s, "3 file(s) of the unit differ") {
 		t.Fatal(s)
 	}
@@ -128,10 +143,11 @@ func TestTheTreeWhoseTokensAgreedIsToldAcrossAttemptsWithOtherBases(t *testing.T
 	if !e2eAgreedParks("ub", now) {
 		t.Fatal("the same tree under another base is the tree whose tokens agreed")
 	}
-	if s := e2eAgreedSince("ub", now); s != "" {
+	none := func(string) (string, bool) { return "", false }
+	if s := e2eAgreedSince("ub", now, none, none); s != "" {
 		t.Fatalf("nothing differs: %s", s)
 	}
-	if s := e2eAgreedSince("ub", wholeTreeOf(baseB, map[string]string{"b.cu": "h5"})); !strings.Contains(s, "1 file(s) of the unit differ") || !strings.Contains(s, "b.cu") {
+	if s := e2eAgreedSince("ub", wholeTreeOf(baseB, map[string]string{"b.cu": "h5"}), none, none); !strings.Contains(s, "1 file(s) of the unit differ") || !strings.Contains(s, "b.cu") {
 		t.Fatal(s)
 	}
 }
@@ -224,5 +240,35 @@ func TestParksOverTheWipBranchLeaveTheBestBranchAsItWas(t *testing.T) {
 	}
 	if got := git(t, clone, "--git-dir", bare, "show", best+":src/moe.cu"); got != "fast" {
 		t.Fatalf("the best branch was parked over: %q", got)
+	}
+}
+
+// da932087 counted the lines of each file differing from its sha256: every file was one line put
+// in and one taken out. The text is read, the kept tree's from the commit it was pushed as
+func TestTheLinesSinceTheTreeWhoseTokensAgreedAreCountedFromTheFilesText(t *testing.T) {
+	bare, clone := setupRemote(t)
+	_ = bare
+	const dev = "einsteinOS/dev-7"
+	best := devBestBranch(dev, "ul")
+	mirror := t.TempDir()
+	write(t, mirror, "src/moe.cu", "a\nb\nc\n")
+	if err := commitDelta(clone, "o/r", dev, best, mirror, []string{"src/moe.cu"}, nil, "best"); err != nil {
+		t.Fatal(err)
+	}
+	e2eAgreedMu.Lock()
+	delete(e2eAgreedBy, "ul")
+	delete(e2eAgreedParkBy, "ul")
+	e2eAgreedMu.Unlock()
+	noteE2EAgreedTree("ul", map[string]string{"src/moe.cu": "h1"}, time.Date(2026, 12, 9, 15, 57, 48, 0, time.Local), 5.28)
+	noteE2EAgreedPark("ul", best, KernelPushed("o/r", best), time.Now())
+	write(t, mirror, "src/moe.cu", "a\nx\ny\nz\n")
+	s := e2eAgreedSince("ul", map[string]string{"src/moe.cu": "h2"}, e2eAgreedTextIn(clone, "ul"), mirrorText(mirror))
+	if !strings.Contains(s, "src/moe.cu: 3 line(s) put in, 2 taken out since") {
+		t.Fatal(s)
+	}
+	// the kept tree's text not to be read: the file is said to differ, nothing counted
+	s = e2eAgreedSince("ul", map[string]string{"src/moe.cu": "h2"}, func(string) (string, bool) { return "", false }, mirrorText(mirror))
+	if !strings.Contains(s, "src/moe.cu: differs from it") || strings.Contains(s, "line(s)") {
+		t.Fatal(s)
 	}
 }
