@@ -462,9 +462,11 @@ func accountSpentGoesOn(stdout string, holdsWork bool, try int) bool {
 // kernel's verdict follows it, as it does when the conversation ends itself. 12/10 10:21:51 the
 // integration unit's verification passed at 5.48 tok/s and its conversation 998df6aa was told it
 // may end; 8 s later it ended for its account's quota, and 213d7ccb went on from the passed tree
-// as from a failure, given gate="ok", for 1h17m.
-func accountSpentGoesOnAfter(pre *preVerifyResult, stdout string, holdsWork bool, try int) bool {
-	if pre == nil || preverifyMayEnd(pre.ok, pre.out.Result.Gate) {
+// as from a failure, given gate="ok", for 1h17m. Nor after endWhy, why the last check let the
+// conversation end, says the branch changed files of the delta under it (mirrorEndBranchMovedFmt):
+// nothing another conversation writes on that mirror can be verified, and the unit runs again.
+func accountSpentGoesOnAfter(pre *preVerifyResult, endWhy, stdout string, holdsWork bool, try int) bool {
+	if pre == nil || preverifyMayEnd(pre.ok, pre.out.Result.Gate) || endWhy == mirrorEndBranchMovedFmt {
 		return false
 	}
 	return accountSpentGoesOn(stdout, holdsWork, try)
@@ -904,7 +906,7 @@ func (r *devRun) runUnit(unit DevPlanNode, idx, total int) (stdout string, passe
 		// a conversation ended for its account's spent quota, another account having quota, is
 		// not the end of its attempt: another is started in an account with quota on the same
 		// mirror, given the last verification as an attempt's failure is (accountSpentGoesOn)
-		if accountSpentGoesOnAfter(pre, stdout, mirrorHoldsWork(mirror, base), try) {
+		if accountSpentGoesOnAfter(pre, endWhy, stdout, mirrorHoldsWork(mirror, base), try) {
 			f := parkedTreeFailure(pre.out.Result, parkTarget(r.branch, baseRef, unit.ID), "")
 			log.Printf(accountSpentGoesOnFmt, r.repo, unit.ID, shortID(convID), try, gateOf(pre.out.Result))
 			prompt = r.unitPrompt(unit, idx, total, max(attempt, 2), f, baseRef)

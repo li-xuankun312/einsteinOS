@@ -27,14 +27,25 @@ func TestAConversationEndedForItsAccountsQuotaDoesNotEndItsAttempt(t *testing.T)
 func TestAConversationEndedForItsAccountsQuotaAfterAPassIsNotFollowedByAnother(t *testing.T) {
 	spent := "[API Error] account 80008ad8 quota spent for 35m37s, another account has quota: {\"error\":{}}"
 	passed := &preVerifyResult{ok: true, out: UnitVerifyOutcome{Result: VerifyResult{Compile: "pass", Smoke: "pass"}}}
-	if accountSpentGoesOnAfter(passed, spent, true, 1) {
+	if accountSpentGoesOnAfter(passed, "", spent, true, 1) {
 		t.Fatal("a passed verification: the kernel's verdict follows, not another conversation")
 	}
 	rejected := &preVerifyResult{ok: false, out: UnitVerifyOutcome{Result: VerifyResult{Compile: "fail", Smoke: "skipped"}}}
-	if !accountSpentGoesOnAfter(rejected, spent, true, 1) {
+	if !accountSpentGoesOnAfter(rejected, "", spent, true, 1) {
 		t.Fatal("a rejected verification: the attempt goes on in another conversation")
 	}
-	if accountSpentGoesOnAfter(nil, spent, true, 1) {
+	if accountSpentGoesOnAfter(nil, "", spent, true, 1) {
 		t.Fatal("no verification yet: the attempt is not gone on with, as before")
+	}
+}
+
+// 12/10 10:21:56 a verification of the integration unit's mirror found the branch changed files of
+// its delta, and its conversation ended for its account's quota 3 s later: nothing another
+// conversation writes on that mirror can be verified, so none follows.
+func TestAConversationEndedForItsAccountsQuotaAfterTheBranchMovedIsNotFollowedByAnother(t *testing.T) {
+	spent := "[API Error] account 80008ad8 quota spent for 35m37s, another account has quota: {\"error\":{}}"
+	rejected := &preVerifyResult{ok: false, out: UnitVerifyOutcome{Result: VerifyResult{Compile: "fail", Smoke: "skipped"}}}
+	if accountSpentGoesOnAfter(rejected, mirrorEndBranchMovedFmt, spent, true, 1) {
+		t.Fatal("the branch moved under the delta: the unit runs again, no conversation follows on the mirror")
 	}
 }
