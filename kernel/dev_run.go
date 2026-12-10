@@ -629,14 +629,15 @@ func (r *devRun) runUnit(unit DevPlanNode, idx, total int) (stdout string, passe
 			changed, removed, _ := treeDelta(mirror, base)
 			judged := pre.lastJudged()
 			// the tree whose tokens agreed, and what differs from it now (e2e_agreed_tree.go)
+			whole := wholeTreeOf(base, tree.files)
 			if m, had := e2eMeasureOf(unit.ID); had && m.TokensAgree && !m.At.Before(startedAt) {
-				if !noteE2EAgreedTree(unit.ID, tree.files, startedAt, m.Rate) {
+				if !noteE2EAgreedTree(unit.ID, whole, startedAt, m.Rate) {
 					if t, ok := e2eAgreedTreeOf(unit.ID); ok {
 						log.Printf(e2eAgreedSlowerLogFmt, r.repo, unit.ID, m.Rate, t.At.Format("15:04:05"), t.Rate)
 					}
 				}
 			}
-			regressed := e2eAgreedSince(unit.ID, tree.files) +
+			regressed := e2eAgreedSince(unit.ID, whole) +
 				gatesRegressed(judged, o, string(mapThen), PortMapPath(unit.ID)) +
 				portIncompleteGrew(judged, o, string(mapThen), PortMapPath(unit.ID), r.shown(unit).Symbols) +
 				kernelUnportedGrew(judged, o, string(mapThen), PortMapPath(unit.ID)) +
@@ -688,7 +689,7 @@ func (r *devRun) runUnit(unit DevPlanNode, idx, total int) (stdout string, passe
 					sha := KernelPushed(r.devRepo, wip)
 					// the tree whose tokens agreed is where a stopped attempt continues from
 					// (e2e_agreed_tree.go)
-					if e2eAgreedParks(unit.ID, tree.files) {
+					if e2eAgreedParks(unit.ID, whole) {
 						noteE2EAgreedPark(unit.ID, wip, sha, startedAt)
 						log.Printf(e2eAgreedParkFmt, wip, startedAt.Format("15:04:05"), r.repo, unit.ID)
 					}

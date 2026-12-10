@@ -19,7 +19,7 @@ import (
 // e2eAgreedTree: the files of the verification whose tokens agreed, and when it was.
 type e2eAgreedTree struct {
 	At    time.Time
-	Files map[string]string // path → contents, as the mirror held them
+	Files map[string]string // path → sha256 of its contents, every file of the mirror (wholeTreeOf)
 	Rate  float64           // the tok/s the kernel measured for that verification's run
 }
 
@@ -27,6 +27,26 @@ var (
 	e2eAgreedMu sync.Mutex
 	e2eAgreedBy = map[string]e2eAgreedTree{}
 )
+
+// wholeTreeOf: every file of the mirror, path → sha256, as the attempt's base held it with the
+// verification's delta (deltaFiles: a removed file's digest is "") laid over it. The delta alone is
+// measured from the attempt's base: an attempt continuing from the parked tree whose tokens agreed
+// has that tree for its base and an empty delta, and each file of the kept delta would be said
+// taken out since, the tree not told as the one whose tokens agreed.
+func wholeTreeOf(base fileDigest, delta map[string]string) map[string]string {
+	out := make(map[string]string, len(base)+len(delta))
+	for f, d := range base {
+		out[f] = d
+	}
+	for f, d := range delta {
+		if d == "" {
+			delete(out, f)
+			continue
+		}
+		out[f] = d
+	}
+	return out
+}
 
 // noteE2EAgreedTree keeps the unit's files as a verification whose tokens agreed saw them, with
 // the rate its run measured — when no tree whose tokens agreed is kept yet, or its run is at least

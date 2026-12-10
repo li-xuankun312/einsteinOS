@@ -103,3 +103,33 @@ func TestASlowerTreeWhoseTokensAgreeDoesNotReplaceAFasterOne(t *testing.T) {
 		t.Fatal("the replaced tree's park is not the new tree's")
 	}
 }
+
+// an attempt continuing from the parked tree whose tokens agreed has that tree for its base and an
+// empty delta: by the whole tree it is still the tree whose tokens agreed, and nothing differs
+func TestTheTreeWhoseTokensAgreedIsToldAcrossAttemptsWithOtherBases(t *testing.T) {
+	e2eAgreedMu.Lock()
+	delete(e2eAgreedBy, "ub")
+	e2eAgreedMu.Unlock()
+	baseA := fileDigest{"a.cu": "h1", "b.cu": "h2", "old.cu": "h3"}
+	delta := map[string]string{"a.cu": "h9", "old.cu": "", "new.cu": "h4"}
+	agreed := wholeTreeOf(baseA, delta)
+	if len(agreed) != 3 || agreed["a.cu"] != "h9" || agreed["new.cu"] != "h4" || agreed["b.cu"] != "h2" {
+		t.Fatalf("%v", agreed)
+	}
+	if _, had := agreed["old.cu"]; had {
+		t.Fatal("a removed file is not in the tree")
+	}
+	noteE2EAgreedTree("ub", agreed, time.Date(2026, 12, 9, 15, 57, 48, 0, time.Local), 5.28)
+	// the next attempt's base is the parked tree: no delta
+	baseB := fileDigest{"a.cu": "h9", "b.cu": "h2", "new.cu": "h4"}
+	now := wholeTreeOf(baseB, map[string]string{})
+	if !e2eAgreedParks("ub", now) {
+		t.Fatal("the same tree under another base is the tree whose tokens agreed")
+	}
+	if s := e2eAgreedSince("ub", now); s != "" {
+		t.Fatalf("nothing differs: %s", s)
+	}
+	if s := e2eAgreedSince("ub", wholeTreeOf(baseB, map[string]string{"b.cu": "h5"})); !strings.Contains(s, "1 file(s) of the unit differ") || !strings.Contains(s, "b.cu") {
+		t.Fatal(s)
+	}
+}
