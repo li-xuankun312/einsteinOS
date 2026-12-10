@@ -13,13 +13,17 @@ package kernel
 // all four had passed, and none was looked at again.
 
 import (
+	"context"
 	"fmt"
+	"io"
 	"log"
+	"net/http"
 	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"time"
 )
 
 const portRecheckFmt = "port_incomplete: measured again when the run restarted, %[1]d definition(s) the reference requires of this unit have no counterpart on the branch:\n%[2]s"
@@ -76,7 +80,7 @@ func branchTree(devRepo, branch string, clone func() (string, error)) (string, e
 			if err != nil {
 				return "", err
 			}
-			if _, err := fetchTarball(u, proxy, tmp); err == nil {
+			if _, err := branchTarballFetch(u, proxy, tmp); err == nil {
 				os.Remove(tmp + ".tar.gz")
 				os.Remove(filepath.Join(tmp, ".complete"))
 				return tmp, nil
@@ -247,4 +251,53 @@ func portScriptRecheck(plan *DevPlan, tree, branch string, shownFn func(DevPlanN
 		told = append(told, l.ID)
 	}
 	return reopened, told
+}
+
+// branchTarballFetch: fetchTarball with a sign of life asked of the archive as gitGuard asks it
+// of git — the TLS handshake and the response's first line within gitStartWindow, then no
+// gitPushStallTimeout without a byte — and the archive given up for the next route otherwise.
+// 12/10 15:5x an archive of einsteinOS/dev-c880662efd, 6.2 MB, broke off in the TLS handshake
+// after 120 s through the proxy, and 90 s earlier one had sent no byte in 90 s; fetchTarball
+// waits up to 10 minutes on each route.
+func branchTarballFetch(u, proxy, dir string) (int, error) {
+	tr := &http.Transport{Proxy: nil, TLSHandshakeTimeout: gitStartWindow, ResponseHeaderTimeout: gitStartWindow}
+	if proxy != "" {
+		pu, err := url.Parse(proxy)
+		if err != nil {
+			return 0, err
+		}
+		tr.Proxy = http.ProxyURL(pu)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	req, err := http.NewRequestWithContext(ctx, "GET", u, nil)
+	if err != nil {
+		return 0, err
+	}
+	if tok := GetGHToken(); tok != "" {
+		req.Header.Set("Authorization", "token "+tok)
+	}
+	resp, err := (&http.Client{Transport: tr}).Do(req)
+	if err != nil {
+		return 0, err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != 200 {
+		return 0, fmt.Errorf("HTTP %d", resp.StatusCode)
+	}
+	return unpackTarGz(&stallReader{r: resp.Body, stall: gitPushStallTimeout, cancel: cancel}, dir)
+}
+
+// stallReader ends its request when no byte has come for stall.
+type stallReader struct {
+	r      io.Reader
+	stall  time.Duration
+	cancel func()
+}
+
+func (s *stallReader) Read(p []byte) (int, error) {
+	t := time.AfterFunc(s.stall, s.cancel)
+	n, err := s.r.Read(p)
+	t.Stop()
+	return n, err
 }
