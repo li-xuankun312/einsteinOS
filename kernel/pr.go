@@ -213,8 +213,14 @@ func parseRefRepos(raw string) []RefRepo {
 		parts := strings.SplitN(line, "/", 3)
 		if len(parts) >= 2 && parts[0] != "" && parts[1] != "" {
 			owner := strings.TrimSpace(parts[0])
-			name := strings.TrimSpace(parts[1])
+			// a name ends at the first character GitHub's names cannot hold: 12/10 06:49:00 the
+			// line "Deep-Spark/DeepSparkInference明白，这一轮我也没有调用工具…" was read as one
+			// repository, whose size was asked of GitHub under that whole name
+			name := githubNameRun(strings.TrimSpace(parts[1]))
 			name = strings.TrimRight(name, ".,;:!?")
+			if githubNameRun(owner) != owner {
+				continue
+			}
 			key := owner + "/" + name
 			if !seen[key] && len(owner) > 1 && len(name) > 1 {
 				seen[key] = true
@@ -223,6 +229,17 @@ func parseRefRepos(raw string) []RefRepo {
 		}
 	}
 	return repos
+}
+
+// githubNameRun: s up to the first character a GitHub owner or repository name cannot hold
+// (letters and digits of ASCII, '-', '_' and '.').
+func githubNameRun(s string) string {
+	for i, r := range s {
+		if !(r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9' || r == '-' || r == '_' || r == '.') {
+			return s[:i]
+		}
+	}
+	return s
 }
 
 func PRPs() string {
