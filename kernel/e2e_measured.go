@@ -119,6 +119,16 @@ func noteE2EMeasure(unitID string, br EvalBenchRun, judged bool, at time.Time) {
 	keepE2EMeasure(unitID, m)
 }
 
+// noteEvalE2E keeps what the integration's evaluation measured of its end-to-end run, as the preview's
+// run is kept (e2e_preview.go): its tokens judged when the evaluation's last gate, the judge's, ran
+// on them — every gate passed (kind ""), or they are not the implementation's. The preview runs only
+// while a gate of the unit fails: 12/10 02:52:06, 03:40:51 and 03:59:20, every gate passed, the
+// evaluation's runs generated the implementation's 8 tokens at 1.88 tok/s, and what the unit kept
+// was still the run of 01:44:40.
+func noteEvalE2E(unitID string, br EvalBenchRun, kind string, at time.Time) {
+	noteE2EMeasure(unitID, br, kind == "" || kind == "integration_wrong_tokens", at)
+}
+
 // e2eRateOf: the rate the kernel measured for br's generated tokens, 0 when it measured none.
 func e2eRateOf(br EvalBenchRun) float64 {
 	for _, m := range br.Metrics {

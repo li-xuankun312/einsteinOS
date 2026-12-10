@@ -341,3 +341,28 @@ func TestTheRateTheKernelMeasuredIsKeptWithTheRun(t *testing.T) {
 		t.Fatal(r)
 	}
 }
+
+// 12/10 02:52:06, 03:40:51 and 03:59:20 every gate passed and only the evaluation ran the end-to-end
+// run, whose 8 tokens were the implementation's at 1.88 tok/s: what it measured is kept, its tokens
+// judged when the judge's gate ran on them
+func TestTheEvaluationsRunIsKeptForTheUnit(t *testing.T) {
+	e2eMeasureMu.Lock()
+	delete(e2eMeasureBy, "uev")
+	e2eMeasureMu.Unlock()
+	oldAgreed := evalTokensAgreed
+	t.Cleanup(func() { evalTokensAgreed = oldAgreed })
+	br := EvalBenchRun{Kernels: []string{"bf16_moe_gu_kernel"}, GeneratedIDs: make([]int, 8), Metrics: []Metric{{Label: e2eMeasuredLabel, Value: 1.8812}}}
+	evalTokensAgreed = 8
+	at := time.Date(2026, 12, 10, 2, 52, 6, 0, time.UTC)
+	noteEvalE2E("uev", br, "", at)
+	m, ok := e2eMeasureOf("uev")
+	if !ok || !m.TokensAgree || m.Rate != 1.8812 || !m.At.Equal(at) || !m.Kernels["bf16_moe_gu_kernel"] {
+		t.Fatalf("%+v %v", m, ok)
+	}
+	// a run the judge did not reach does not replace it
+	evalTokensAgreed = 0
+	noteEvalE2E("uev", EvalBenchRun{Kernels: []string{"x"}}, "integration_e2e_loader_not_port", at.Add(time.Hour))
+	if m, _ := e2eMeasureOf("uev"); !m.TokensAgree || !m.At.Equal(at) {
+		t.Fatalf("%+v", m)
+	}
+}

@@ -229,6 +229,8 @@ func evalIntegration(pid int64, repo, sha, devRepo, unitID string, benches []Eva
 		evalHiddenAgreed, evalHiddenMeasured = 0, false
 		evalModulesAgreed, evalModulesMeasured, evalModulesOffered = 0, false, false
 		k, t := e2eGates(repo, sha, ws, unitID, rec.E2E, prev)
+		// what the run measured, kept for the unit as the preview's run is (e2e_measured.go)
+		noteEvalE2E(unitID, rec.E2E, k, time.Now())
 		if book != nil {
 			m := measureDirection(rec.E2E, e2eUsedPortKernels(ws, unitID), evalTokensAgreed)
 			m.Rank = evalFirstWrongRank
