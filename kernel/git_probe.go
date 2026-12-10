@@ -82,6 +82,8 @@ func gitProbe(ownerRepo, what string) {
 	steps := gitProbeSteps(ownerRepo)
 	log.Printf(gitProbeStartFmt, ownerRepo, what, len(steps), gitProbeRepeat)
 	gitAttemptsLog(ownerRepo)
+	started := time.Now()
+	var all strings.Builder
 	for i := 1; i <= gitProbeRepeat; i++ {
 		for _, s := range steps {
 			start := time.Now()
@@ -90,16 +92,43 @@ func gitProbe(ownerRepo, what string) {
 			if !r.Started || r.TimedOut {
 				out += fmt.Sprintf("\n(ended after %s)", gitProbeStepMax)
 			}
-			log.Printf(gitProbeStepFmt, ownerRepo, s.route, s.name, i, time.Since(start).Round(time.Millisecond), out)
+			line := fmt.Sprintf(gitProbeStepFmt, ownerRepo, s.route, s.name, i, time.Since(start).Round(time.Millisecond), out)
+			log.Print(line)
+			fmt.Fprintf(&all, "%s %s\n", start.UTC().Format("15:04:05"), line)
 		}
 	}
+	gitProbeMu.Lock()
+	gitProbeLast[ownerRepo] = gitProbeResult{at: started, text: strings.TrimRight(all.String(), "\n")}
+	gitProbeMu.Unlock()
+}
+
+// gitProbeResult: a measuring of the way to a repository, when it started and its steps as logged
+type gitProbeResult struct {
+	at   time.Time
+	text string
+}
+
+// gitProbeLatest: the last measuring of the way to ownerRepo, waited for while one runs.
+func gitProbeLatest(ownerRepo string) (gitProbeResult, bool) {
+	gitProbeMu.Lock()
+	done := gitProbeDone[ownerRepo]
+	gitProbeMu.Unlock()
+	if done != nil {
+		<-done
+	}
+	gitProbeMu.Lock()
+	defer gitProbeMu.Unlock()
+	r, ok := gitProbeLast[ownerRepo]
+	return r, ok
 }
 
 var (
 	// gitProbeFn is gitProbe; a variable so the tests do not measure the network
 	gitProbeFn      = gitProbe
 	gitProbeMu      sync.Mutex
-	gitProbeRunning = map[string]time.Time{} // repository → when its measuring started
+	gitProbeRunning = map[string]time.Time{}     // repository → when its measuring started
+	gitProbeDone    = map[string]chan struct{}{} // repository → closed when its measuring ends
+	gitProbeLast    = map[string]gitProbeResult{}
 )
 
 // %[1]s the repository, %[2]s what failed, %[3]s when the measuring running started
@@ -117,12 +146,16 @@ func gitProbeAsync(ownerRepo, what string) {
 		return
 	}
 	gitProbeRunning[ownerRepo] = time.Now()
+	done := make(chan struct{})
+	gitProbeDone[ownerRepo] = done
 	gitProbeMu.Unlock()
 	go func() {
 		defer func() {
 			gitProbeMu.Lock()
 			delete(gitProbeRunning, ownerRepo)
+			delete(gitProbeDone, ownerRepo)
 			gitProbeMu.Unlock()
+			close(done)
 		}()
 		gitProbeFn(ownerRepo, what)
 	}()

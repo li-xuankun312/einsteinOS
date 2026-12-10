@@ -546,6 +546,16 @@ func (r *devRun) runUnit(unit DevPlanNode, idx, total int) (stdout string, passe
 
 	endWait := gitWaitBegin(r.devRepo, "unit "+unit.ID, fmt.Sprintf(gitUnitWaitNextFmt, baseRef))
 	cloneDir, err := devUnitCloneDir(r.devRepo, unit.ID)
+	// a round of attempts of the sync ended without one: how the attempt goes on is the
+	// conversation's answer to what the kernel measured (git_judge.go)
+	for round := 1; err != nil && gitJudge(r.devRepo, unit.ID, round, err); round++ {
+		cloneDir, err = devUnitCloneDir(r.devRepo, unit.ID)
+		if err == nil {
+			gitJudgeFollowed(r.devRepo, unit.ID, "the round after it synced")
+		} else {
+			gitJudgeFollowed(r.devRepo, unit.ID, fmt.Sprintf("the round after it ended without a sync too (%v)", err))
+		}
+	}
 	endWait()
 	if err != nil {
 		log.Printf("dev_run: %s no local clone: %v", r.repo, err)

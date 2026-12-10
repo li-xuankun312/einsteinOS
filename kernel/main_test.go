@@ -23,7 +23,8 @@ func TestMain(m *testing.M) {
 		e2eAgreedDir = func() string { return filepath.Join(dir, "e2e_agreed") }
 		gitAttemptsPath = func() string { return filepath.Join(dir, "git_attempts.tsv") }
 	}
-	gitProbeFn = func(string, string) {} // a failed sync in a test measures no network
+	gitProbeFn = func(string, string) {}           // a failed sync in a test measures no network
+	gitJudgeFn = func(string) string { return "" } // and asks no conversation
 	state := ""
 	if home, err := os.UserHomeDir(); err == nil {
 		state = filepath.Join(home, ".einsteinOS")
