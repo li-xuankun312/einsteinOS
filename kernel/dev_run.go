@@ -1051,7 +1051,7 @@ func (r *devRun) reviewUnit(unit DevPlanNode, idx, total int, convID string, st 
 	// what the unit's own files did to the other passed units, measured on the branch it was
 	// merged into (review_others.go)
 	if dir, err := devUnitCloneDir(r.devRepo, unit.ID); err == nil {
-		if tree, err := branchTree(dir, r.branch); err == nil {
+		if tree, err := branchTree(r.devRepo, r.branch, func() (string, error) { return dir, nil }); err == nil {
 			port, build := reviewOthersFacts(plan, unit.ID, tree, devUnitPriorFiles(dir, r.branch, unit.ID), r.shown, readBuildMemo)
 			os.RemoveAll(tree)
 			if len(port) > 0 {

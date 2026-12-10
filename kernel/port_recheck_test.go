@@ -83,7 +83,7 @@ func TestBranchTreeReadsTheRemoteBranchNotTheLocalOne(t *testing.T) {
 	if strings.Contains(g(work, "ls-tree", "-r", "--name-only", "dev"), "u1.tsv") {
 		t.Fatal("premise: the local dev branch lost the port map in the reset")
 	}
-	tree, err := branchTree(work, "dev")
+	tree, err := gitArchiveTree(work, "dev")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -107,7 +107,7 @@ func TestBranchTreeReadsALocalBranchThatWasNeverPushed(t *testing.T) {
 	os.WriteFile(filepath.Join(dir, "f.txt"), []byte("x\n"), 0o644)
 	g(dir, "add", ".")
 	g(dir, "commit", "-qm", "c")
-	tree, err := branchTree(dir, "local-only")
+	tree, err := gitArchiveTree(dir, "local-only")
 	if err != nil {
 		t.Fatal(err)
 	}

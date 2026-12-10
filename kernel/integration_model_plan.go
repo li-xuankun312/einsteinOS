@@ -1949,7 +1949,7 @@ func moduleReadsBlock(lines []string) string {
 // finds no repository, so the theory and every other unit's map were the tree's — its map of
 // pcd027bc02f holding the 99 lines the integration's conversations had put in by 11/29 23:10:30.
 func integrationPlanTree(clone, ref, branch, unitID string) (string, []byte, func(), error) {
-	tree, err := branchTree(clone, ref)
+	tree, err := gitArchiveTree(clone, ref)
 	if err != nil {
 		return "", nil, func() {}, err
 	}
