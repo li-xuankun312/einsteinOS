@@ -167,6 +167,16 @@ func gitGuard(gitCmd, workDir string, startWindow, maxRun, stallTimeout time.Dur
 	cmd.WaitDelay = 2 * time.Second
 	var out lockedBuffer
 	cmd.Stdout, cmd.Stderr = &out, &out
+	// what the connection does before git prints a line: ssh's connection, curl's TLS handshake,
+	// git's packets — written to a file of its own, so the output callers parse is unchanged
+	trace := ""
+	if f, err := os.CreateTemp("", "einsteinos_gittrace_"); err == nil {
+		trace = f.Name()
+		f.Close()
+		defer os.Remove(trace)
+		cmd.Env = append(os.Environ(), "GIT_TRACE_PACKET="+trace, "GIT_TRACE_CURL="+trace, "GIT_TRACE_CURL_NO_DATA=1", gitTraceEnv+"="+trace)
+	}
+	var traceSize int64
 	if err := cmd.Start(); err != nil {
 		return gitGuardResult{Code: -1} // could not even start: same as "not started", the caller retries
 	}
@@ -193,7 +203,7 @@ func gitGuard(gitCmd, workDir string, startWindow, maxRun, stallTimeout time.Dur
 			return gitGuardResult{Out: out.String(), Code: exitCodeOf(err), Started: true}
 		case <-tick.C:
 			el := time.Since(start)
-			if !sawOutput && out.Len() > 0 {
+			if !sawOutput && (out.Len() > 0 || gitTraceAlive(trace, &traceSize)) {
 				sawOutput = true
 			}
 			if !sawOutput && el >= startWindow {
@@ -250,4 +260,39 @@ func lastProgressLine(s string) string {
 		}
 	}
 	return ""
+}
+
+// gitTraceEnv: the variable gitGuard sets to its trace file; gitSSHCommand's ssh writes its
+// debug log there (-E), /dev/null when the command runs outside gitGuard.
+const gitTraceEnv = "EINSTEINOS_GIT_TRACE"
+
+// gitTraceAliveMarks: what a person watching the connection would take for it being alive
+// before git prints anything — ssh's TCP connection to the server, curl's TLS handshake done
+// (directly or through the proxy's tunnel), any packet of git's protocol.
+var gitTraceAliveMarks = []string{"Connection established", "SSL connection using", "packet:"}
+
+// gitTraceAlive: whether the trace file shows the connection alive, read again only when it has
+// grown past *size. The start window counted git's own output alone: 12/10 14:06:04–14:13:54
+// each of 48 fetches of zeng-bin3123/baloon (695 branches) was killed at 10 s with nothing
+// printed, while git was still receiving the list of branches it prints nothing for; by hand
+// that list came in packets over 4 s, after 9 s of connecting.
+func gitTraceAlive(trace string, size *int64) bool {
+	if trace == "" {
+		return false
+	}
+	st, err := os.Stat(trace)
+	if err != nil || st.Size() <= *size {
+		return false
+	}
+	*size = st.Size()
+	b, err := os.ReadFile(trace)
+	if err != nil {
+		return false
+	}
+	for _, m := range gitTraceAliveMarks {
+		if bytes.Contains(b, []byte(m)) {
+			return true
+		}
+	}
+	return false
 }

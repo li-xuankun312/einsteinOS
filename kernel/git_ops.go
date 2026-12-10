@@ -76,7 +76,7 @@ func gitSSHAvailable() bool {
 // fresh known_hosts does not hang this waiting for a y/n that nothing can
 // answer.
 func gitSSHCommand() string {
-	return fmt.Sprintf("ssh -i %q -o IdentitiesOnly=yes -o StrictHostKeyChecking=accept-new -o ConnectTimeout=15", gitSSHKeyPath())
+	return fmt.Sprintf("ssh -v -E \"${%s:-/dev/null}\" -i %q -o IdentitiesOnly=yes -o StrictHostKeyChecking=accept-new -o ConnectTimeout=15", gitTraceEnv, gitSSHKeyPath())
 }
 
 // gitGuardFn is gitGuard; a variable so the fetch/fallback logic can be tested.
