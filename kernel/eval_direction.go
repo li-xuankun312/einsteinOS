@@ -53,8 +53,10 @@ type DirectionStat struct {
 	HiddenSeen   bool             `json:"hidden_seen,omitempty"`
 	// BestModules: the most modules, inside the first layer apart at BestHidden, the port gave
 	// within hiddenApartShare of the implementation's before the first it gave apart
-	BestModules int  `json:"best_modules,omitempty"`
-	ModulesSeen bool `json:"modules_seen,omitempty"`
+	BestModules int `json:"best_modules,omitempty"`
+	// BestRate: the fastest the kernel measured a run of the direction at BestTokens
+	BestRate    float64 `json:"best_rate,omitempty"`
+	ModulesSeen bool    `json:"modules_seen,omitempty"`
 	// ModulesOffered: the verifications whose gate text gave the implementation's modules inside
 	// the first layer apart; ModulesReopened: whether the direction was reopened for them
 	ModulesOffered  int  `json:"modules_offered,omitempty"`
@@ -79,6 +81,8 @@ type DirectionMeasure struct {
 	Modules                              int
 	ModulesMeasured                      bool
 	ModulesOffered                       bool
+	// Rate: the tok/s the kernel measured for the runner's generated tokens, 0 when none
+	Rate float64
 }
 
 // directionLength: the verifications a direction is given at first and at each meaningful
@@ -94,7 +98,7 @@ var directionLength = func() int {
 // the most of the model's bytes; the units are those (of perUnit) whose kernels that process
 // launched itself; the tokens are those agreeing with the model's own implementation.
 func measureDirection(br EvalBenchRun, perUnit map[string][]string, tokens int) DirectionMeasure {
-	m := DirectionMeasure{Tokens: tokens, UnitsOf: len(perUnit)}
+	m := DirectionMeasure{Tokens: tokens, UnitsOf: len(perUnit), Rate: e2eRateOf(br)}
 	var runner *E2ELoader
 	for i, l := range br.Loaders {
 		if l.Port && (runner == nil || l.TookBytes > runner.TookBytes) {
@@ -305,6 +309,9 @@ func (b *DirectionBook) noteDirection(key, gate string, at time.Time, m Directio
 	// and one for each of the 27 tensor groups, and generated 8 tokens, and
 	// integration_reference_impl_missing kept every one of those out of its bests but three.
 	if gateOutsideUnit(gate) {
+		if m.Tokens > d.BestTokens || m.Tokens == d.BestTokens && m.Rate > d.BestRate {
+			d.BestRate = m.Rate
+		}
 		d.BestTookPermille = max(d.BestTookPermille, m.TookPermille)
 		d.BestUnits = max(d.BestUnits, m.Units)
 		d.BestGroups = max(d.BestGroups, m.Groups)
@@ -325,9 +332,17 @@ func (b *DirectionBook) noteDirection(key, gate string, at time.Time, m Directio
 	hiddenBetter := samePos && m.HiddenMeasured && d.HiddenSeen && m.Hidden > d.BestHidden
 	sameLayer := samePos && m.HiddenMeasured && d.HiddenSeen && m.Hidden == d.BestHidden
 	modulesBetter := sameLayer && m.ModulesMeasured && d.ModulesSeen && m.Modules > d.BestModules
-	progressed := !first && (m.TookPermille > d.BestTookPermille || m.Units > d.BestUnits || m.Tokens > d.BestTokens || m.Groups > d.BestGroups || rankBetter || portBetter || hiddenBetter || modulesBetter)
+	// at the same tokens, a rate more than directionRateShare above the direction's fastest: 12/10
+	// 02:52:26 every token agreed, the run was verification 11 of 15 of its direction with no
+	// measure left to rise but its rate, and a faster run would have been no progress either
+	rateBetter := samePos && m.Rate > 0 && d.BestRate > 0 && m.Rate > d.BestRate*(1+directionRateShare)
+	progressed := !first && (m.TookPermille > d.BestTookPermille || m.Units > d.BestUnits || m.Tokens > d.BestTokens || m.Groups > d.BestGroups || rankBetter || portBetter || hiddenBetter || modulesBetter || rateBetter)
 	if m.Tokens > d.BestTokens {
 		d.BestPortRank, d.BestPortGap, d.BestHidden, d.HiddenSeen = 0, 0, 0, false
+		d.BestRate = 0
+	}
+	if m.Tokens >= d.BestTokens && m.Rate > d.BestRate {
+		d.BestRate = m.Rate
 	}
 	atBest := m.Tokens >= d.BestTokens
 	if atBest && m.HiddenMeasured && (!d.HiddenSeen || m.Hidden > d.BestHidden) {
@@ -508,6 +523,9 @@ func directionProgramPaths(key string) []string {
 const (
 	directionPortAbsent   = 1 << 30
 	directionPortGapShare = 0.95
+	// directionRateShare: how much faster than the direction's fastest a run at the same tokens is
+	// to count as progress — the share by which the judge tells a module's value apart
+	directionRateShare    = hiddenApartShare
 	directionPortRankFmt  = "%[1]d, %.4[2]g below its first"
 	directionPortNotAmong = "not among them"
 	directionPortNotRead  = "not measured"

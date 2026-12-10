@@ -743,3 +743,42 @@ func TestAClosedDirectionEvaluatedAgainIsOpenWhenItProgressed(t *testing.T) {
 		t.Fatalf("layer0.out and layer1.out agreeing: %v %+v", p, d)
 	}
 }
+
+// 12/10 02:52:26 every token agreed, the run was verification 11 of 15 of its direction and no
+// measure was left to rise but its rate: a run faster than the direction's fastest at the same
+// tokens, by more than the judge's share, is meaningful progress; a slower one, or one as fast, is not
+func TestAFasterRunAtTheSameTokensIsMeaningfulProgress(t *testing.T) {
+	b := &DirectionBook{Unit: "uintegration01529aaa82b9", Dirs: map[string]*DirectionStat{}}
+	key := "src/driver/generate_cli.cpp [port]"
+	at := time.Date(2026, 12, 10, 2, 52, 26, 0, time.UTC)
+	m := DirectionMeasure{TookPermille: 1000, Units: 5, UnitsOf: 5, Groups: 23, GroupsOf: 23, Tokens: 8}
+	note := func(rate float64) (*DirectionStat, bool) {
+		m.Rate = rate
+		at = at.Add(20 * time.Minute)
+		return b.noteDirection(key, "integration_below_external", at, m)
+	}
+	// a gate outside the unit spends none of the budget, and the rate its run reached still counts
+	// toward the direction's fastest
+	m.Rate = 5.28
+	b.noteDirection(key, "integration_nothing_compared", at, m)
+	if d := b.Dirs[key]; d.BestRate != 5.28 || d.Verifications != 0 {
+		t.Fatalf("%+v", d)
+	}
+	if d, p := note(1.88); p || d.BestRate != 5.28 {
+		t.Fatalf("slower: %v %+v", p, d)
+	}
+	if d, p := note(5.30); p {
+		t.Fatalf("within the share: %v %+v", p, d)
+	}
+	if d, p := note(6.1); !p || d.BestRate != 6.1 {
+		t.Fatalf("faster: %v %+v", p, d)
+	}
+	// more tokens agreeing starts the direction's fastest over at those tokens
+	m.Tokens = 9
+	if d, _ := note(2.0); d.BestRate != 2.0 {
+		t.Fatalf("%+v", d)
+	}
+	if r := measureDirection(EvalBenchRun{Metrics: []Metric{{Label: e2eMeasuredLabel, Value: 1.8812}}}, nil, 8).Rate; r != 1.8812 {
+		t.Fatal(r)
+	}
+}
