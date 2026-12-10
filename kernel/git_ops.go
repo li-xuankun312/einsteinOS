@@ -134,16 +134,19 @@ func GitCloneOrReuse(ownerRepo, dir string) error {
 			switch {
 			case !r.Started:
 				log.Printf("git_clone_or_reuse: %s attempt %d/%d fetch (%s) hung (no output for %s), killed", ownerRepo, attempt, attempts, transport, gitStartWindow)
+				gitAttemptNote(ownerRepo, transport, "killed")
 				lastErr = fmt.Errorf("fetch hung")
 				sshFailed()
 				continue
 			case r.TimedOut:
 				log.Printf("git_clone_or_reuse: %s attempt %d/%d fetch (%s) still running after %s, killed", ownerRepo, attempt, attempts, transport, gitMaxRun)
+				gitAttemptNote(ownerRepo, transport, "timed out")
 				lastErr = fmt.Errorf("fetch timed out")
 				sshFailed()
 				continue
 			case r.Code != 0:
 				lastErr = fmt.Errorf("fetch exit %d: %s", r.Code, truncStr(r.Out, 200))
+				gitAttemptNote(ownerRepo, transport, "failed")
 				if useSSH && gitSSHDenied(r.Out) {
 					log.Printf("git_clone_or_reuse: %s attempt %d/%d fetch (SSH): %s", ownerRepo, attempt, attempts, sshDenialNote(r.Out))
 				} else {
@@ -161,6 +164,7 @@ func GitCloneOrReuse(ownerRepo, dir string) error {
 				noteSSHKeyAccepted()
 			}
 			log.Printf("git_clone_or_reuse: %s synced (attempt %d, %s)", ownerRepo, attempt, transport)
+			gitAttemptNote(ownerRepo, transport, "ok")
 			return nil
 		}
 
@@ -182,6 +186,7 @@ func GitCloneOrReuse(ownerRepo, dir string) error {
 		if !r.Started || r.TimedOut || r.Code != 0 {
 			os.RemoveAll(dir)
 			lastErr = fmt.Errorf("clone failed (started=%v timed_out=%v exit=%d)", r.Started, r.TimedOut, r.Code)
+			gitAttemptNote(ownerRepo, transport, map[bool]string{true: "failed", false: "killed"}[r.Started])
 			log.Printf("git_clone_or_reuse: %s attempt %d/%d clone (%s) failed (started=%v no_progress=%v exit=%d): %s", ownerRepo, attempt, attempts, transport, r.Started, r.TimedOut, r.Code, truncStr(strings.TrimSpace(r.Out), 120))
 			sshFailed()
 			continue
@@ -194,6 +199,7 @@ func GitCloneOrReuse(ownerRepo, dir string) error {
 		}
 		gitRouteNote(useSSH, true)
 		log.Printf("git_clone_or_reuse: %s cloned (attempt %d, %s)", ownerRepo, attempt, transport)
+		gitAttemptNote(ownerRepo, transport, "ok")
 		return nil
 	}
 	gitProbeAsync(ownerRepo, fmt.Sprintf("%d attempt(s) of a sync ended without one (%v)", attempts, lastErr))

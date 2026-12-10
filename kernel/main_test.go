@@ -21,6 +21,7 @@ func TestMain(m *testing.M) {
 		launchProbeDir = func() string { return filepath.Join(dir, "launchprobe") }
 		e2eMeasureDir = func() string { return filepath.Join(dir, "e2e_measured") }
 		e2eAgreedDir = func() string { return filepath.Join(dir, "e2e_agreed") }
+		gitAttemptsPath = func() string { return filepath.Join(dir, "git_attempts.tsv") }
 	}
 	gitProbeFn = func(string, string) {} // a failed sync in a test measures no network
 	state := ""

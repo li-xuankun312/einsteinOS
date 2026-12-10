@@ -81,6 +81,7 @@ const gitProbeStepFmt = "git_probe: %[1]s %[2]s, %[3]s (#%[4]d, %[5]s):\n%[6]s"
 func gitProbe(ownerRepo, what string) {
 	steps := gitProbeSteps(ownerRepo)
 	log.Printf(gitProbeStartFmt, ownerRepo, what, len(steps), gitProbeRepeat)
+	gitAttemptsLog(ownerRepo)
 	for i := 1; i <= gitProbeRepeat; i++ {
 		for _, s := range steps {
 			start := time.Now()
