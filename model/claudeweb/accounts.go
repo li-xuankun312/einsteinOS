@@ -189,10 +189,15 @@ const (
 	accountRunNotInFileLogFmt = "claudeweb: account %[1]s, the run's (CLAUDE_WEB_ORG_ID), is not in the accounts file — new conversations start only in the file's accounts; its conversations keep it"
 )
 
+// orgs: the accounts new conversations may start in — not one dropped from the file. 12/09 14:37:31
+// the run's 80008ad8, not in the file, was said to start no new conversation, and the next line
+// gave it first of the 4 accounts to start conversations on.
 func (a *webAccounts) orgs() []string {
 	var out []string
 	for _, w := range a.list {
-		out = append(out, w.org)
+		if !w.dropped {
+			out = append(out, w.org)
+		}
 	}
 	return out
 }
@@ -479,7 +484,8 @@ func SetAccountsFile(path, bindPath string) {
 		}
 	}
 	a.reload()
-	n, orgs := len(a.list), a.orgs()
+	orgs := a.orgs()
+	n := len(orgs)
 	a.mu.Unlock()
 	log.Printf(accountsLogFmt, n, strings.Join(orgs, " "))
 }

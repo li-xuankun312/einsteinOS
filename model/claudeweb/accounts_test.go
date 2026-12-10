@@ -1114,3 +1114,21 @@ func TestAConversationTheAccountItMovedToCannotCreateGoesBack(t *testing.T) {
 		t.Fatal("back to an account with no quota")
 	}
 }
+
+// 12/09 14:37:31 the run's account, not in the accounts file, was listed first of the accounts to
+// start conversations on, the line before saying it starts none
+func TestAnAccountDroppedFromTheFileIsNotListedToStartConversationsOn(t *testing.T) {
+	old := allAccounts
+	allAccounts = newAccountsState()
+	t.Cleanup(func() { allAccounts = old })
+	f := filepath.Join(t.TempDir(), "accounts")
+	os.WriteFile(f, []byte("export CLAUDE_WEB_COOKIE='b=2'\nexport CLAUDE_WEB_ORG_ID='orgB'\n"), 0o600)
+	NewClient(ClientConfig{BaseURL: "http://x", OrgID: "orgRun", Cookie: "a=1"})
+	SetAccountsFile(f, "")
+	allAccounts.mu.Lock()
+	got := strings.Join(allAccounts.orgs(), " ")
+	allAccounts.mu.Unlock()
+	if got != "orgB" {
+		t.Fatalf("accounts to start conversations on: %q", got)
+	}
+}
