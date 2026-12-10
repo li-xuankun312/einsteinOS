@@ -271,6 +271,13 @@ func evalIntegration(pid int64, repo, sha, devRepo, unitID string, benches []Eva
 		if rec.Gate == "" {
 			rec.Gate, rec.GateText = evalExternalGate(external)
 		}
+		// nothing else compared: the run against the unit's fastest run whose tokens agreed
+		if rec.Gate == "" && len(rec.Compared) == 0 {
+			if c, k, t, ok := evalAgainstBest(unitID, rec.E2E); ok {
+				rec.Compared = append(rec.Compared, c)
+				rec.Gate, rec.GateText = k, t
+			}
+		}
 		if rec.Gate == "" && len(rec.Compared) == 0 {
 			rec.Gate, rec.GateText = GateNothingCompared, evalNothingComparedText(rec, prev)
 		}

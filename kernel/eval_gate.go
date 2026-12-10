@@ -20,6 +20,44 @@ const (
 	evalSourcePrevE2EFmt = "the port's end-to-end run at the integration of %[1]s"
 )
 
+const (
+	// %[1]s when the kept run was verified
+	evalSourceBestFmt = "the unit's fastest end-to-end run whose tokens were the implementation's, at the verification of %[1]s"
+	// %[1]q the label, %[2]g the port, %[3]s the unit, %[4]s when the kept run was, %[5]g its rate, %[6]g the share
+	gateEvalBelowBestFmt = "integration_below_best: %[1]q: the port %[2]g %[3]s, the unit's fastest run whose tokens were the implementation's (the verification of %[4]s) %[5]g %[3]s — more than %[6]g%% slower"
+)
+
+// evalAgainstBest: when nothing else was compared, the end-to-end run's rate against the unit's
+// kept tree whose tokens agreed (e2e_agreed_tree.go) — the fastest the unit has run while
+// generating the implementation's tokens. Worse when more than directionRateShare slower, the
+// share the direction's progress is measured by. ok: there was such a tree, with a rate, and the
+// run a rate the kernel measured. 12/10 02:52:06 to 05:26:33 the evaluations' runs generated the
+// implementation's tokens and were compared with nothing outside the pipeline: the reference ships
+// no benchmark that runs here and no published number was found comparable.
+func evalAgainstBest(unitID string, br EvalBenchRun) (c EvalComparison, kind, text string, ok bool) {
+	t, had := e2eAgreedTreeOf(unitID)
+	if !had || t.Rate <= 0 {
+		return c, "", "", false
+	}
+	var port *Metric
+	for i := range br.Metrics {
+		if br.Metrics[i].Label == e2eMeasuredLabel {
+			port = &br.Metrics[i]
+		}
+	}
+	if port == nil || port.Value <= 0 {
+		return c, "", "", false
+	}
+	at := t.At.Format("01/02 15:04:05")
+	other := Metric{Label: e2eMeasuredLabel, Value: t.Rate, Unit: port.Unit, Better: "higher"}
+	worse := port.Value < t.Rate*(1-directionRateShare)
+	c = EvalComparison{Source: fmt.Sprintf(evalSourceBestFmt, at), Port: *port, Other: &other, Worse: worse}
+	if worse {
+		return c, "integration_below_best", fmt.Sprintf(gateEvalBelowBestFmt, port.Label, port.Value, port.Unit, at, t.Rate, directionRateShare*100), true
+	}
+	return c, "", "", true
+}
+
 func evalKey(label, unit string) string { return evalLabel(label) + "|" + unit }
 
 func evalWorse(port, other float64, better string) bool {

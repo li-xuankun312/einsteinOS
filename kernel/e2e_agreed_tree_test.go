@@ -352,3 +352,32 @@ func TestAPartStartingIsToldOfTheTreeWhoseTokensAgreed(t *testing.T) {
 		t.Fatal(s)
 	}
 }
+
+// 12/10 02:52:06 to 05:26:33 the evaluations' runs generated the implementation's tokens and were
+// compared with nothing: the unit's fastest run whose tokens agreed is what a run is compared with
+func TestARunComparedWithNothingIsComparedWithTheUnitsFastestRunWhoseTokensAgreed(t *testing.T) {
+	e2eAgreedMu.Lock()
+	delete(e2eAgreedBy, "ubest")
+	e2eAgreedMu.Unlock()
+	run := func(r float64) EvalBenchRun {
+		return EvalBenchRun{Metrics: []Metric{{Label: e2eMeasuredLabel, Value: r, Unit: "tok/s", Better: "higher"}}}
+	}
+	if _, _, _, ok := evalAgainstBest("ubest", run(5.29)); ok {
+		t.Fatal("no kept tree: nothing to compare with")
+	}
+	noteE2EAgreedTree("ubest", map[string]string{"a": "h"}, time.Date(2026, 12, 10, 5, 26, 12, 0, time.UTC), 5.286335546764065)
+	c, k, _, ok := evalAgainstBest("ubest", run(5.2863))
+	if !ok || k != "" || c.Worse || c.Other == nil || c.Other.Value != 5.286335546764065 {
+		t.Fatalf("as fast: %+v %q %v", c, k, ok)
+	}
+	if _, k, _, ok := evalAgainstBest("ubest", run(5.20)); !ok || k != "" {
+		t.Fatalf("within the share: %q", k)
+	}
+	c, k, text, ok := evalAgainstBest("ubest", run(1.8812))
+	if !ok || k != "integration_below_best" || !c.Worse || !strings.Contains(text, "the port 1.8812 tok/s") || !strings.Contains(text, "5.286335546764065 tok/s") || !strings.Contains(text, "12/10 05:26:12") {
+		t.Fatalf("slower: %+v %q %s", c, k, text)
+	}
+	if _, _, _, ok := evalAgainstBest("ubest", EvalBenchRun{}); ok {
+		t.Fatal("a run without the kernel's rate is not compared")
+	}
+}
