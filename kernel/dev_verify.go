@@ -885,6 +885,12 @@ func devWipBranch(branch, unitID string) string { return branch + "-wip-" + unit
 // devContBranch: where a fix attempt from the wip branch parks a tree it rejected (parkTarget).
 func devContBranch(branch, unitID string) string { return devWipBranch(branch, unitID) + "-cont" }
 
+// devBestBranch: where the integration unit's tree whose tokens agreed, the fastest so far, is
+// pushed (e2e_agreed_tree.go) — no park is pushed over it. 12/09 15:58:17 that tree was parked on
+// the wip branch, and the seven trees of 16:15 to 17:16, each failing to compile, were parked over
+// it on the same branch: neither wip branch, nor a clone of the repository, held it after.
+func devBestBranch(branch, unitID string) string { return devWipBranch(branch, unitID) + "-best" }
+
 // ---- the whole step ---------------------------------------------------------------------------
 
 // UnitVerifyOutcome is what dev_from_theorems needs back.

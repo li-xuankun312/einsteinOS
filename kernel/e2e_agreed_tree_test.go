@@ -1,6 +1,8 @@
 package kernel
 
 import (
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -164,5 +166,63 @@ func TestTheTreeWhoseTokensAgreedAndItsParkAreReadBackAfterARestart(t *testing.T
 	// a slower tree after the restart does not replace the one read back
 	if noteE2EAgreedTree("ur", map[string]string{"moe.cu": "h2"}, at.Add(10*time.Hour), 1.88) {
 		t.Fatal("a slower tree replaced the one kept before the restart")
+	}
+}
+
+// 12/09 15:58:17 the tree whose tokens agreed was parked on the wip branch and the seven trees of
+// 16:15 to 17:16 were parked over it there: it is pushed to a branch of its own, as its run built it
+// — a file the conversations went on writing while the build ran is not what is pushed
+func TestTheTreeWhoseTokensAgreedIsPushedToItsOwnBranchAsItsRunBuiltIt(t *testing.T) {
+	if b := devBestBranch("einsteinOS/dev-c880662efd", "uintegration01529aaa82b9"); b != "einsteinOS/dev-c880662efd-wip-uintegration01529aaa82b9-best" {
+		t.Fatal(b)
+	}
+	b := "einsteinOS/dev-x"
+	if devBestBranch(b, "u") == devWipBranch(b, "u") || devBestBranch(b, "u") == devContBranch(b, "u") || parkTarget(b, devBestBranch(b, "u"), "u") == devBestBranch(b, "u") {
+		t.Fatal("no park goes onto the best branch")
+	}
+	mirror := t.TempDir()
+	write := func(f, c string) {
+		p := filepath.Join(mirror, f)
+		os.MkdirAll(filepath.Dir(p), 0o755)
+		os.WriteFile(p, []byte(c), 0o644)
+	}
+	write("src/moe.cu", "fast\n")
+	delta := map[string]string{"src/moe.cu": "h", "gone.cu": ""}
+	dir, changed, removed := keepVerifiedDelta(mirror, delta)
+	if dir == "" {
+		t.Fatal("not kept")
+	}
+	defer os.RemoveAll(dir)
+	write("src/moe.cu", "rewritten while the build ran\n")
+	got, _ := os.ReadFile(filepath.Join(dir, "src/moe.cu"))
+	if string(got) != "fast\n" || len(changed) != 1 || changed[0] != "src/moe.cu" || len(removed) != 1 || removed[0] != "gone.cu" {
+		t.Fatalf("%q %v %v", got, changed, removed)
+	}
+}
+
+// the tree pushed to the best branch stays there while later trees are parked on the wip branch
+func TestParksOverTheWipBranchLeaveTheBestBranchAsItWas(t *testing.T) {
+	bare, clone := setupRemote(t)
+	const dev = "einsteinOS/dev-7"
+	wip, best := devWipBranch(dev, "ub2"), devBestBranch(dev, "ub2")
+	mirror := t.TempDir()
+	write(t, mirror, "src/moe.cu", "fast")
+	held, changed, removed := keepVerifiedDelta(mirror, map[string]string{"src/moe.cu": "h"})
+	defer os.RemoveAll(held)
+	if err := commitDelta(clone, "o/r", dev, wip, mirror, []string{"src/moe.cu"}, nil, "park 15:58"); err != nil {
+		t.Fatal(err)
+	}
+	if err := commitDelta(clone, "o/r", dev, best, held, changed, removed, "best 15:57"); err != nil {
+		t.Fatal(err)
+	}
+	write(t, mirror, "src/moe.cu", "does not compile")
+	if err := commitDelta(clone, "o/r", dev, wip, mirror, []string{"src/moe.cu"}, nil, "park 16:15"); err != nil {
+		t.Fatal(err)
+	}
+	if got := git(t, clone, "--git-dir", bare, "show", wip+":src/moe.cu"); got != "does not compile" {
+		t.Fatalf("wip: %q", got)
+	}
+	if got := git(t, clone, "--git-dir", bare, "show", best+":src/moe.cu"); got != "fast" {
+		t.Fatalf("the best branch was parked over: %q", got)
 	}
 }

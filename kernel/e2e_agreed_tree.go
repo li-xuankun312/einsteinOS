@@ -196,6 +196,40 @@ func e2eAgreedSince(unitID string, now map[string]string) string {
 // %[5].2f its rate
 const e2eAgreedSlowerLogFmt = "dev_preverify: %[1]s unit %[2]s: the tokens of this verification's run agree at %.2[3]f tok/s; the tree kept is the one whose run at %[4]s agreed at %.2[5]f tok/s"
 
+// keepVerifiedDelta copies the files of the delta a verification is about to build (deltaFiles: a
+// removed file's digest is "") out of the mirror, so the tree pushed when its tokens agree is the
+// one its run built, not the mirror as the conversations went on writing it while the build ran.
+// Returns the directory (the caller removes it), the changed and the removed paths.
+func keepVerifiedDelta(mirror string, delta map[string]string) (string, []string, []string) {
+	dir, err := os.MkdirTemp("", "einsteinos-verified-")
+	if err != nil {
+		return "", nil, nil
+	}
+	var changed, removed []string
+	for f, d := range delta {
+		if d == "" {
+			removed = append(removed, f)
+			continue
+		}
+		src := filepath.Join(mirror, filepath.FromSlash(f))
+		info, err := os.Stat(src)
+		if err != nil || copyOne(src, filepath.Join(dir, filepath.FromSlash(f)), info.Mode()) != nil {
+			os.RemoveAll(dir)
+			return "", nil, nil
+		}
+		changed = append(changed, f)
+	}
+	sort.Strings(changed)
+	sort.Strings(removed)
+	return dir, changed, removed
+}
+
+// %[1]s the unit, %[2].2f the rate, %[3]s when it was verified
+const e2eAgreedBestMsgFmt = "unit %[1]s: the tree whose tokens agreed at %.2[2]f tok/s, the fastest so far [verified at %[3]s]"
+
+// %[1]s the repo, %[2]s the unit, %[3]s the branch, %[4]v why
+const e2eAgreedBestFailedLogFmt = "dev_preverify: %[1]s unit %[2]s: the tree whose tokens agreed was not pushed to %[3]s: %[4]v"
+
 const e2eAgreedParkFmt = "dev_preverify: %[3]s unit %[4]s: the tree whose tokens are the implementation's is parked on %[1]s, measured at %[2]s — a run stopped before this attempt ends continues from it, not from a later tree"
 
 // e2eAgreedParks: whether this verification's tree, which a park is about to put on wip, is the

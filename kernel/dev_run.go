@@ -617,10 +617,17 @@ func (r *devRun) runUnit(unit DevPlanNode, idx, total int) (stdout string, passe
 			startedAt := time.Now()
 			mapThen, _ := os.ReadFile(filepath.Join(mirror, PortMapPath(unit.ID)))
 			tree := verifiedTreeOf(mirror, base)
+			// the files this verification builds, as they are now: pushed to the unit's best
+			// branch if its run's tokens agree (e2e_agreed_tree.go)
+			held, heldChanged, heldRemoved := "", []string(nil), []string(nil)
+			if unit.Integration {
+				held, heldChanged, heldRemoved = keepVerifiedDelta(mirror, tree.files)
+			}
 			o := devVerifyOnly(cloneDir, mirror, r.branch, baseRef, unit.ID, r.gpuUsable(), base, r.shown(unit))
 			noteMirrorVerifyGates(unit.ID, o.Result.Gates)
 			noteMirrorTold(unit.ID, time.Now(), time.Since(startedAt))
 			if errors.Is(o.Err, errBranchMoved) {
+				os.RemoveAll(held)
 				endWhy = mirrorEndBranchMovedFmt
 				return true, "" // nothing it writes now can be verified: the unit runs again, alone
 			}
@@ -635,7 +642,22 @@ func (r *devRun) runUnit(unit DevPlanNode, idx, total int) (stdout string, passe
 					if t, ok := e2eAgreedTreeOf(unit.ID); ok {
 						log.Printf(e2eAgreedSlowerLogFmt, r.repo, unit.ID, m.Rate, t.At.Format("15:04:05"), t.Rate)
 					}
+				} else {
+					// pushed where no park goes over it, and the park the unit continues from
+					best := devBestBranch(r.branch, unit.ID)
+					msg := fmt.Sprintf(e2eAgreedBestMsgFmt, unit.ID, m.Rate, startedAt.Format("2006-01-02 15:04:05"))
+					if held == "" {
+						log.Printf(e2eAgreedBestFailedLogFmt, r.repo, unit.ID, best, "its files were not kept as the verification began")
+					} else if err := commitDelta(cloneDir, r.devRepo, baseRef, best, held, heldChanged, heldRemoved, msg); err != nil {
+						log.Printf(e2eAgreedBestFailedLogFmt, r.repo, unit.ID, best, err)
+					} else {
+						noteE2EAgreedPark(unit.ID, best, KernelPushed(r.devRepo, best), startedAt)
+						log.Printf(e2eAgreedParkFmt, best, startedAt.Format("15:04:05"), r.repo, unit.ID)
+					}
 				}
+			}
+			if held != "" {
+				os.RemoveAll(held)
 			}
 			regressed := e2eAgreedSince(unit.ID, whole) +
 				gatesRegressed(judged, o, string(mapThen), PortMapPath(unit.ID)) +
@@ -689,7 +711,8 @@ func (r *devRun) runUnit(unit DevPlanNode, idx, total int) (stdout string, passe
 					sha := KernelPushed(r.devRepo, wip)
 					// the tree whose tokens agreed is where a stopped attempt continues from
 					// (e2e_agreed_tree.go)
-					if e2eAgreedParks(unit.ID, whole) {
+					// parked here only when it was not pushed to its own branch
+					if _, pushed := e2eAgreedParkOf(unit.ID); !pushed && e2eAgreedParks(unit.ID, whole) {
 						noteE2EAgreedPark(unit.ID, wip, sha, startedAt)
 						log.Printf(e2eAgreedParkFmt, wip, startedAt.Format("15:04:05"), r.repo, unit.ID)
 					}
