@@ -290,3 +290,35 @@ func TestTheRateOfTheTreeWhoseTokensAgreedIsSaidBesideThisRunsRate(t *testing.T)
 		t.Fatalf("no run measured in this verification: %s", s)
 	}
 }
+
+// a unit that passes is merged into the dev branch: its best branch is deleted like its wip branches
+func TestAPassedUnitLeavesNoBestBranchBehind(t *testing.T) {
+	bare, clone := setupRemote(t)
+	const dev = "einsteinOS/dev-7"
+	const unit = "ubp"
+	best := devBestBranch(dev, unit)
+	mirror := t.TempDir()
+	git(t, clone, "checkout", "-q", "-B", dev, "origin/"+dev)
+	write(t, mirror, "src/moe.cu", "fast")
+	if err := commitDelta(clone, "o/r", dev, best, mirror, []string{"src/moe.cu"}, nil, "best"); err != nil {
+		t.Fatal(err)
+	}
+	e2eAgreedMu.Lock()
+	delete(e2eAgreedBy, unit)
+	delete(e2eAgreedParkBy, unit)
+	e2eAgreedMu.Unlock()
+	noteE2EAgreedTree(unit, map[string]string{"src/moe.cu": "h"}, time.Now(), 5.28)
+	noteE2EAgreedPark(unit, best, KernelPushed("o/r", best), time.Now())
+	if !remoteHasBranch(bare, best) {
+		t.Fatal("not pushed")
+	}
+	if _, err := devPushVerdict(clone, mirror, "o/r", dev, dev, unit, []string{"src/moe.cu"}, nil, "pass", true); err != nil {
+		t.Fatal(err)
+	}
+	if remoteHasBranch(bare, best) {
+		t.Fatal("the best branch was left behind")
+	}
+	if !remoteHas(t, bare, dev, "src/moe.cu") {
+		t.Fatal("not on the dev branch")
+	}
+}

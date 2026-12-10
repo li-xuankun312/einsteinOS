@@ -1114,6 +1114,16 @@ func devPushVerdict(cloneDir, mirror, devRepo, branch, baseRef, unitID string, c
 		} else if err := commitDelta(cloneDir, devRepo, branch, branch, mirror, changed, removed, msg); err != nil {
 			return "", err
 		}
+		// the unit's tree whose tokens agreed was kept on its best branch for the unit to continue
+		// from (e2e_agreed_tree.go): the unit is in the dev branch now, and that branch is left
+		// behind like the wip branches
+		if p, had := e2eAgreedParkOf(unitID); had && p.Branch == devBestBranch(branch, unitID) {
+			if err := devGitDeleteBranch(cloneDir, devRepo, p.Branch); err != nil {
+				log.Printf("dev_verify: unit %s: %s not deleted: %v", unitID, p.Branch, err)
+			} else {
+				log.Printf("dev_verify: unit %s: %s deleted, the unit merged into %s", unitID, p.Branch, branch)
+			}
+		}
 		return branch, nil
 	}
 	// not verified: park it where the next sandbox can read it. NEVER on the dev branch.
