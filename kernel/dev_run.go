@@ -985,6 +985,8 @@ func (r *devRun) runUnit(unit DevPlanNode, idx, total int) (stdout string, passe
 			st["files_written"] = f
 		}
 	}
+	m, measured := e2eMeasureOf(unit.ID)
+	reviewKernelFacts(st, out, m, measured && unit.Integration)
 	PRFeedbackAdd(r.pid, fmt.Sprintf("- dev[%s] unit %d/%d (%s): compile=%s smoke=%s [kernel, real machine]",
 		r.repo, idx+1, total, unit.ID, st["compile"], st["smoke"]))
 
@@ -1335,6 +1337,32 @@ func reviewStatus(st map[string]string, unitID string, req UnitRequirements) map
 		out["port"] = fmt.Sprintf("every one of the %d definitions has a counterpart defined where the map says (measured by the kernel)", len(req.Symbols))
 	}
 	return out
+}
+
+// what the kernel did with a unit's tree before its review, as the review is given it
+const (
+	reviewGatesPassed = "every gate the kernel measures passed"
+	// %[1]d tokens generated, %[2]t whether they are the implementation's, %.2[3]f tok/s
+	reviewE2EFmt = "%[1]d token(s) generated on the model by the unit's runner, the implementation's: %[2]t, at %.2[3]f tok/s, measured by the kernel"
+)
+
+// reviewKernelFacts puts in st, the status a review is given, what the kernel did with the
+// tree the review reads: that every gate passed, the branch it pushed the tree to, and — for
+// the integration unit (e2e), with m its end-to-end run — the tokens and the rate. The status
+// held compile= and smoke= alone: 12/10 12:17:42 the integration unit's review, reading the
+// last of its 49 attempts' conversations, said the "commit never pushed or verified by the
+// kernel" of the tree the kernel had verified at 12:15:07 at 5.48 tok/s and merged into
+// einsteinOS/dev-c880662efd at 12:16:34.
+func reviewKernelFacts(st map[string]string, out UnitVerifyOutcome, m e2eMeasure, e2e bool) {
+	if out.Result.Passed() {
+		st["gates"] = reviewGatesPassed
+	}
+	if out.Pushed != "" {
+		st["kernel_pushed_to"] = out.Pushed
+	}
+	if e2e && m.Generated > 0 {
+		st["end_to_end"] = fmt.Sprintf(reviewE2EFmt, m.Generated, m.TokensAgree, m.Rate)
+	}
 }
 
 // reopenReasonFmt: a reopened unit's failure — what the reviewer said (%[1]s) and which unit
