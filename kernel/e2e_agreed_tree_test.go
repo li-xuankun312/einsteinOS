@@ -46,3 +46,30 @@ func TestWhatDiffersFromTheTreeWhoseTokensAgreedIsSaid(t *testing.T) {
 		t.Fatal(in, out)
 	}
 }
+
+// the tree whose tokens agreed is told from a later one by its files, and where it was parked is
+// kept, so an attempt continuing the unit starts from it
+func TestTheParkedTreeWhoseTokensAgreedIsTheOneToContinueFrom(t *testing.T) {
+	e2eAgreedMu.Lock()
+	delete(e2eAgreedBy, "up")
+	delete(e2eAgreedParkBy, "up")
+	e2eAgreedMu.Unlock()
+	files := map[string]string{"a.cu": "one\ntwo\n", "b.hpp": "x\n"}
+	at := time.Date(2026, 12, 9, 15, 57, 48, 0, time.Local)
+	noteE2EAgreedTree("up", files, at)
+	if !e2eAgreedParks("up", map[string]string{"a.cu": "one\ntwo\n", "b.hpp": "x\n"}) {
+		t.Fatal("the same files are the agreeing tree")
+	}
+	if e2eAgreedParks("up", map[string]string{"a.cu": "one\nthree\n", "b.hpp": "x\n"}) ||
+		e2eAgreedParks("up", map[string]string{"a.cu": "one\ntwo\n"}) {
+		t.Fatal("a later tree is not")
+	}
+	if _, had := e2eAgreedParkOf("up"); had {
+		t.Fatal("nothing parked yet")
+	}
+	noteE2EAgreedPark("up", "b-wip-up-cont", "abc1234567", at)
+	p, had := e2eAgreedParkOf("up")
+	if !had || p.Branch != "b-wip-up-cont" || p.SHA != "abc1234567" {
+		t.Fatalf("%+v %v", p, had)
+	}
+}

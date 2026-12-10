@@ -90,3 +90,47 @@ func e2eAgreedSince(unitID string, now map[string]string) string {
 	}
 	return fmt.Sprintf(e2eAgreedSinceFmt, t.At.Format("15:04:05"), len(apart), strings.Join(shown, "\n"))
 }
+
+// %[1]s the branch, %[2]s when its tokens agreed
+const e2eAgreedParkFmt = "dev_preverify: %[3]s unit %[4]s: the tree whose tokens are the implementation's is parked on %[1]s, measured at %[2]s — a run stopped before this attempt ends continues from it, not from a later tree"
+
+// e2eAgreedParks: whether this verification's tree, which a park is about to put on wip, is the
+// one whose tokens agreed — the park then says so, and a run continuing the unit starts from it.
+// 12/09 15:57:48 the tree whose tokens agreed was parked like any other and the seven trees that
+// failed to compile after it were parked over it, each the one a restart would have continued from.
+func e2eAgreedParks(unitID string, files map[string]string) bool {
+	t, ok := e2eAgreedTreeOf(unitID)
+	if !ok || len(t.Files) != len(files) {
+		return false
+	}
+	for f, c := range files {
+		if was, had := t.Files[f]; !had || was != c {
+			return false
+		}
+	}
+	return true
+}
+
+// e2eAgreedParked: the unit's parked tree whose tokens agreed, as a later attempt resumes from it.
+type e2eAgreedPark struct {
+	Branch, SHA string
+	At          time.Time
+}
+
+var e2eAgreedParkBy = map[string]e2eAgreedPark{}
+
+// noteE2EAgreedPark keeps where the tree whose tokens agreed was parked.
+func noteE2EAgreedPark(unitID, branch, sha string, at time.Time) {
+	e2eAgreedMu.Lock()
+	e2eAgreedParkBy[unitID] = e2eAgreedPark{Branch: branch, SHA: sha, At: at}
+	e2eAgreedMu.Unlock()
+}
+
+// e2eAgreedParkOf: where the unit's tree whose tokens agreed is parked, when one was parked in
+// this run and nothing has agreed since the files there.
+func e2eAgreedParkOf(unitID string) (e2eAgreedPark, bool) {
+	e2eAgreedMu.Lock()
+	defer e2eAgreedMu.Unlock()
+	p, ok := e2eAgreedParkBy[unitID]
+	return p, ok && p.Branch != ""
+}

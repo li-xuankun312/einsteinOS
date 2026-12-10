@@ -681,8 +681,19 @@ func (r *devRun) runUnit(unit DevPlanNode, idx, total int) (stdout string, passe
 				if err := commitDelta(cloneDir, r.devRepo, baseRef, wip, mirror, changed, removed, msg); err != nil {
 					log.Printf("dev_preverify: %s unit %s: the rejected tree was not parked on %s: %v", r.repo, unit.ID, wip, err)
 				} else {
-					plan.NoteInProgress(unit.ID, parkedTreeFailure(o.Result, wip, KernelPushed(r.devRepo, wip)))
-					if err := mirrorKnowsPark(mirror, cloneDir, wip, KernelPushed(r.devRepo, wip)); err != nil {
+					sha := KernelPushed(r.devRepo, wip)
+					// the tree whose tokens agreed is where a stopped attempt continues from
+					// (e2e_agreed_tree.go)
+					if e2eAgreedParks(unit.ID, tree.files) {
+						noteE2EAgreedPark(unit.ID, wip, sha, startedAt)
+						log.Printf(e2eAgreedParkFmt, wip, startedAt.Format("15:04:05"), r.repo, unit.ID)
+					}
+					if p, had := e2eAgreedParkOf(unit.ID); had && p.Branch != wip {
+						plan.NoteInProgress(unit.ID, parkedTreeFailure(o.Result, p.Branch, p.SHA))
+					} else {
+						plan.NoteInProgress(unit.ID, parkedTreeFailure(o.Result, wip, sha))
+					}
+					if err := mirrorKnowsPark(mirror, cloneDir, wip, sha); err != nil {
 						log.Printf("dev_preverify: %s unit %s: the mirror was not given %s: %v", r.repo, unit.ID, wip, err)
 					}
 					devPlanSave(r.repo, r.devRepo, r.branch, plan, fmt.Sprintf("plan: %s rejected tree parked on %s", unit.ID, wip))
