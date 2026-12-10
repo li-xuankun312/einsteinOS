@@ -20,3 +20,21 @@ func TestAConversationEndedForItsAccountsQuotaDoesNotEndItsAttempt(t *testing.T)
 		t.Fatal("another API error ends the attempt as before")
 	}
 }
+
+// 12/10 10:21:51 the integration unit's verification passed and its conversation was told it may
+// end; it ended for its account's quota 8 s later. A verification that let the attempt end is
+// followed by the kernel's verdict, not by another conversation; one that rejected the tree is.
+func TestAConversationEndedForItsAccountsQuotaAfterAPassIsNotFollowedByAnother(t *testing.T) {
+	spent := "[API Error] account 80008ad8 quota spent for 35m37s, another account has quota: {\"error\":{}}"
+	passed := &preVerifyResult{ok: true, out: UnitVerifyOutcome{Result: VerifyResult{Compile: "pass", Smoke: "pass"}}}
+	if accountSpentGoesOnAfter(passed, spent, true, 1) {
+		t.Fatal("a passed verification: the kernel's verdict follows, not another conversation")
+	}
+	rejected := &preVerifyResult{ok: false, out: UnitVerifyOutcome{Result: VerifyResult{Compile: "fail", Smoke: "skipped"}}}
+	if !accountSpentGoesOnAfter(rejected, spent, true, 1) {
+		t.Fatal("a rejected verification: the attempt goes on in another conversation")
+	}
+	if accountSpentGoesOnAfter(nil, spent, true, 1) {
+		t.Fatal("no verification yet: the attempt is not gone on with, as before")
+	}
+}
