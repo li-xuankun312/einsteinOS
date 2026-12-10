@@ -58,3 +58,39 @@ func TestTheUnitsOwnPushOntoItsBaseIsNotMovedUnderIt(t *testing.T) {
 		t.Fatalf("another unit's change: got %v, want [%s]", got, other)
 	}
 }
+
+// A file the unit's own push onto its base changed, which the mirror holds as the base did again,
+// is in the delta as the mirror holds it: the tip holds it as the push left it, and the delta
+// measured from the base alone would leave it so. A file the push added and the mirror no longer
+// holds is removed.
+func TestTheUnitsOwnPushFilesTheMirrorPutBackAreInTheDelta(t *testing.T) {
+	mirror := t.TempDir()
+	put := func(p, s string) {
+		os.MkdirAll(filepath.Dir(filepath.Join(mirror, p)), 0o755)
+		os.WriteFile(filepath.Join(mirror, p), []byte(s), 0o644)
+	}
+	put("src/a.cu", "v1")
+	put("src/b.cu", "b1")
+	base, err := snapshotTree(mirror)
+	if err != nil {
+		t.Fatal(err)
+	}
+	put("src/a.cu", "v2")
+	put("src/added.cu", "x")
+	own := wholeTreeOf(base, deltaFiles(mirror, []string{"src/a.cu", "src/added.cu"}, nil))
+	// after the push: a.cu put back as base had it, added.cu taken out, b.cu edited
+	put("src/a.cu", "v1")
+	os.Remove(filepath.Join(mirror, "src/added.cu"))
+	put("src/b.cu", "b2")
+	changed, removed, err := treeDelta(mirror, base)
+	if err != nil {
+		t.Fatal(err)
+	}
+	changed, removed = withOwnPushFiles(mirror, base, own, changed, removed)
+	if want := []string{"src/a.cu", "src/b.cu"}; len(changed) != 2 || changed[0] != want[0] || changed[1] != want[1] {
+		t.Fatalf("changed = %v, want %v", changed, want)
+	}
+	if len(removed) != 1 || removed[0] != "src/added.cu" {
+		t.Fatalf("removed = %v, want [src/added.cu]", removed)
+	}
+}

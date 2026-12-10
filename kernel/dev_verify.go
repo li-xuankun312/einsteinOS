@@ -971,10 +971,15 @@ func devVerifyOnly(cloneDir, mirror, branch, baseRef, unitID, gpuUsable string, 
 	}
 	// a file of the delta another unit changed on the branch since this unit's mirror was primed
 	// is not written over (units side by side, dev_schedule.go): the unit runs again, alone
-	if moved := movedByOthers(cloneDir, branchMovedUnder(cloneDir, mirror, base, changed, removed), ownPushOn(unitID, baseRef)); len(moved) > 0 {
+	own := ownPushOn(unitID, baseRef)
+	if moved := movedByOthers(cloneDir, branchMovedUnder(cloneDir, mirror, base, changed, removed), own); len(moved) > 0 {
 		out.Err = fmt.Errorf("%w: %s", errBranchMoved, strings.Join(moved, " "))
 		log.Printf("dev_verify: unit %s: %d file(s) of its delta changed on %s since its mirror was primed (%s) — not verified over them", unitID, len(moved), baseRef, strings.Join(moved, " "))
 		return out
+	}
+	if own != nil {
+		changed, removed = withOwnPushFiles(mirror, base, own, changed, removed)
+		out.Changed, out.Removed = changed, removed
 	}
 	// the delta's files as this verification runs on them, for a run again from nothing
 	held, _, _ := keepVerifiedDelta(mirror, deltaFiles(mirror, changed, removed))
@@ -1216,6 +1221,46 @@ func movedByOthers(tipDir string, moved []string, own map[string]string) []strin
 		out = append(out, f)
 	}
 	return out
+}
+
+// withOwnPushFiles: the delta, measured from base, with the files the unit's own push onto the
+// branch (own, ownPushOn) holds otherwise than base did put in it as the mirror holds them —
+// changed where the mirror has the file, removed where it has not. The tip holds such a file as
+// the push left it, and a mirror that holds it as base did (a part put it back after the push)
+// measures no change of it from base: laid over the tip as the rest of the delta is, it is not
+// left as the push had it.
+func withOwnPushFiles(mirror string, base fileDigest, own map[string]string, changed, removed []string) ([]string, []string) {
+	in := map[string]bool{}
+	for _, f := range append(append([]string{}, changed...), removed...) {
+		in[f] = true
+	}
+	differs := func(f string) bool {
+		b, hadB := base[f]
+		o, hadO := own[f]
+		return hadB != hadO || b != o
+	}
+	var paths []string
+	for f := range base {
+		paths = append(paths, f)
+	}
+	for f := range own {
+		if _, ok := base[f]; !ok {
+			paths = append(paths, f)
+		}
+	}
+	for _, f := range paths {
+		if in[f] || !differs(f) {
+			continue
+		}
+		if _, err := os.Stat(filepath.Join(mirror, filepath.FromSlash(f))); err == nil {
+			changed = append(changed, f)
+		} else if _, onTip := own[f]; onTip {
+			removed = append(removed, f)
+		}
+	}
+	sort.Strings(changed)
+	sort.Strings(removed)
+	return changed, removed
 }
 
 // branchMovedUnder: the files of a delta (changed or removed) that the tip in tipDir no longer
