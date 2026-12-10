@@ -628,7 +628,12 @@ func (r *devRun) runUnit(unit DevPlanNode, idx, total int) (stdout string, passe
 			// the mirror as it is now, written while the build ran too: what a rejected tree parks
 			changed, removed, _ := treeDelta(mirror, base)
 			judged := pre.lastJudged()
-			regressed := gatesRegressed(judged, o, string(mapThen), PortMapPath(unit.ID)) +
+			// the tree whose tokens agreed, and what differs from it now (e2e_agreed_tree.go)
+			if m, had := e2eMeasureOf(unit.ID); had && m.TokensAgree && !m.At.Before(startedAt) {
+				noteE2EAgreedTree(unit.ID, tree.files, startedAt)
+			}
+			regressed := e2eAgreedSince(unit.ID, tree.files) +
+				gatesRegressed(judged, o, string(mapThen), PortMapPath(unit.ID)) +
 				portIncompleteGrew(judged, o, string(mapThen), PortMapPath(unit.ID), r.shown(unit).Symbols) +
 				kernelUnportedGrew(judged, o, string(mapThen), PortMapPath(unit.ID)) +
 				kernelCopiedRowsChanged(judged, o, string(mapThen), PortMapPath(unit.ID))

@@ -1,0 +1,48 @@
+package kernel
+
+import (
+	"strings"
+	"testing"
+	"time"
+)
+
+// 12/09 15:57:48 the run's 8 tokens were the implementation's; the attn and moe parts then rewrote
+// their files and the seven verifications of 16:15 to 17:16 failed to compile, with nothing saying
+// a tree whose tokens agreed had come before them
+func TestWhatDiffersFromTheTreeWhoseTokensAgreedIsSaid(t *testing.T) {
+	t.Cleanup(func() { e2eAgreedMu.Lock(); delete(e2eAgreedBy, "uint_ag"); e2eAgreedMu.Unlock() })
+	if s := e2eAgreedSince("uint_ag", map[string]string{"a.cu": "x\n"}); s != "" {
+		t.Fatalf("no tree whose tokens agreed: %s", s)
+	}
+	at := time.Date(2026, 12, 9, 15, 57, 48, 0, time.Local)
+	noteE2EAgreedTree("uint_ag", map[string]string{
+		"src/driver/q35_attn.cu":            "a\nb\nc\n",
+		"src/kernels/gpu/moe_bf16_layer.cu": "m1\nm2\n",
+		"gone.cu":                           "g\n",
+	}, at)
+	if s := e2eAgreedSince("uint_ag", map[string]string{
+		"src/driver/q35_attn.cu":            "a\nb\nc\n",
+		"src/kernels/gpu/moe_bf16_layer.cu": "m1\nm2\n",
+		"gone.cu":                           "g\n",
+	}); s != "" {
+		t.Fatalf("the same files: %s", s)
+	}
+	s := e2eAgreedSince("uint_ag", map[string]string{
+		"src/driver/q35_attn.cu":            "a\nb\nc\nd\ne\n",
+		"src/kernels/gpu/moe_bf16_layer.cu": "m1\nm2\n",
+		"new.cu":                            "n\n",
+	})
+	if !strings.Contains(s, "the verification at 15:57:48") || !strings.Contains(s, "3 file(s) of the unit differ") {
+		t.Fatal(s)
+	}
+	if !strings.Contains(s, "src/driver/q35_attn.cu: 2 line(s) put in, 0 taken out since") ||
+		!strings.Contains(s, "new.cu: written since") || !strings.Contains(s, "gone.cu: taken out since") {
+		t.Fatal(s)
+	}
+	if strings.Contains(s, "moe_bf16_layer.cu") {
+		t.Fatalf("a file that did not change is not named: %s", s)
+	}
+	if in, out := lineDelta("a\nb\nc\n", "a\nc\nd\n"); in != 1 || out != 1 {
+		t.Fatal(in, out)
+	}
+}
