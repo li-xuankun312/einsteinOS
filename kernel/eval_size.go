@@ -11,6 +11,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"net/url"
 	"os"
 	"strings"
 	"time"
@@ -19,9 +20,34 @@ import (
 // evalMaxRepoKiB: the largest repository the search clones (GitHub's "size", KiB).
 const evalMaxRepoKiB = 200 * 1024
 
-// evalSizeFn: GitHub's size of owner/name in KiB (a variable for tests).
+// evalSizeFn: GitHub's size of owner/name in KiB (a variable for tests), asked by each route the
+// reference's archives are fetched by (refFetchRoutes) until one answers: 12/10 06:49:10 to
+// 06:49:41 the size of vllm-project/vllm, ggml-org/llama.cpp and Deep-Spark/DeepSparkInference was
+// asked once each, by the environment's route alone, each ended in a TLS handshake timeout, and the
+// search took no repository.
 var evalSizeFn = func(owner, name string) (int64, error) {
-	req, err := http.NewRequest("GET", fmt.Sprintf("https://api.github.com/repos/%s/%s", owner, name), nil)
+	var errs []string
+	for _, proxy := range refFetchRoutes() {
+		kib, err := evalSizeBy(owner, name, proxy)
+		if err == nil {
+			return kib, nil
+		}
+		errs = append(errs, refRouteName(proxy)+": "+err.Error())
+	}
+	return 0, fmt.Errorf("%s", strings.Join(errs, "; "))
+}
+
+// evalSizeBy asks GitHub for owner/name's size by one route ("" directly, else that proxy).
+func evalSizeBy(owner, name, proxy string) (int64, error) {
+	tr := &http.Transport{Proxy: nil}
+	if proxy != "" {
+		pu, err := url.Parse(proxy)
+		if err != nil {
+			return 0, err
+		}
+		tr.Proxy = http.ProxyURL(pu)
+	}
+	req, err := http.NewRequest("GET", fmt.Sprintf(evalSizeURLFmt, owner, name), nil)
 	if err != nil {
 		return 0, err
 	}
@@ -29,7 +55,7 @@ var evalSizeFn = func(owner, name string) (int64, error) {
 	if tok, err := os.ReadFile("/tmp/.gh_token"); err == nil && strings.TrimSpace(string(tok)) != "" {
 		req.Header.Set("Authorization", "Bearer "+strings.TrimSpace(string(tok)))
 	}
-	resp, err := (&http.Client{Timeout: 30 * time.Second}).Do(req)
+	resp, err := (&http.Client{Timeout: 30 * time.Second, Transport: tr}).Do(req)
 	if err != nil {
 		return 0, err
 	}
@@ -45,6 +71,9 @@ var evalSizeFn = func(owner, name string) (int64, error) {
 	}
 	return r.Size, nil
 }
+
+// evalSizeURLFmt: GitHub's answer for a repository (a variable for tests)
+var evalSizeURLFmt = "https://api.github.com/repos/%s/%s"
 
 // evalTooLarge: why owner/name is not cloned, or "" when it may be. A size that cannot be read
 // is a measurement that did not happen, and the repository is not cloned on it: 11/21
