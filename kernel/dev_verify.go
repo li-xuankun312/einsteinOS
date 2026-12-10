@@ -806,6 +806,20 @@ func unitGateInput(ws, unitID string, req UnitRequirements, changed []string, bu
 // assembleWorkspace builds a clean directory = branch tip + the child's delta.
 // A fresh directory (not the mirror) so a stale object file from an earlier
 // attempt cannot make a build pass that would not pass from the branch.
+// freshFromVerified: the workspace a pass on the last build's directory is verified again in from
+// nothing — the tip with the delta's files as the verification that passed ran on them, read from
+// held (keepVerifiedDelta, taken as it began), not from the mirror the conversations go on
+// writing; the mirror only when they were not kept. 12/10 06:50:09 the
+// verification whose evaluation had compared the run with the unit's fastest and passed was
+// verified again from the mirror as it was at 06:50:24, src/driver/q35_moe.cu written at
+// 06:49:48 by moe (52d278fb) among it, and failed integration_below_best at 5.12 tok/s.
+func freshFromVerified(tipDir, mirror, held string, changed, removed []string) (string, error) {
+	if held == "" {
+		return assembleWorkspace(tipDir, mirror, changed, removed)
+	}
+	return assembleWorkspace(tipDir, held, changed, removed)
+}
+
 func assembleWorkspace(tipDir, mirrorDir string, changed, removed []string) (string, error) {
 	ws, err := os.MkdirTemp("", "einsteinos_verify_")
 	if err != nil {
@@ -962,6 +976,11 @@ func devVerifyOnly(cloneDir, mirror, branch, baseRef, unitID, gpuUsable string, 
 		log.Printf("dev_verify: unit %s: %d file(s) of its delta changed on %s since its mirror was primed (%s) — not verified over them", unitID, len(moved), baseRef, strings.Join(moved, " "))
 		return out
 	}
+	// the delta's files as this verification runs on them, for a run again from nothing
+	held, _, _ := keepVerifiedDelta(mirror, deltaFiles(mirror, changed, removed))
+	if held != "" {
+		defer os.RemoveAll(held)
+	}
 	ws, seeded, done, err := assembleWorkspaceKept(unitID, cloneDir, mirror, changed, removed)
 	if err != nil {
 		out.Err = fmt.Errorf("assemble workspace: %w", err)
@@ -979,7 +998,7 @@ func devVerifyOnly(cloneDir, mirror, branch, baseRef, unitID, gpuUsable string, 
 	if (seeded || out.Result.BuildReused) && out.Result.Passed() {
 		// a pass on the last build's directory, or on its reused build, counts once it passes from nothing
 		log.Printf("dev_verify: unit %s passed on the build of its last verification — verified again from nothing before it counts", unitID)
-		fresh, ferr := assembleWorkspace(cloneDir, mirror, changed, removed)
+		fresh, ferr := freshFromVerified(cloneDir, mirror, held, changed, removed)
 		if ferr != nil {
 			out.Err = fmt.Errorf("assemble workspace: %w", ferr)
 			return out
