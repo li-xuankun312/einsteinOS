@@ -15,6 +15,7 @@ import (
 	"os"
 	"path/filepath"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -274,6 +275,19 @@ func evalIntegration(pid int64, repo, sha, devRepo, unitID string, benches []Eva
 		// nothing else compared: the run against the unit's fastest run whose tokens agreed
 		if rec.Gate == "" && len(rec.Compared) == 0 {
 			if c, k, t, ok := evalAgainstBest(unitID, rec.E2E); ok {
+				if k != "" {
+					// slower: run again, the fastest compared (eval_gate.go)
+					br, rates := evalBestOfRuns(unitID, rec.E2E, func() EvalBenchRun { return evalRunE2E(ws, unitID) }, evalBestAgain)
+					var rs []string
+					for _, r := range rates {
+						rs = append(rs, strconv.FormatFloat(r, 'g', 6, 64))
+					}
+					log.Printf("eval: %s %s: the end-to-end run was slower than the unit's fastest; run %d time(s) more: %s tok/s", repo, shortSHA(sha), len(rates)-1, strings.Join(rs, ", "))
+					c, k, t, _ = evalAgainstBest(unitID, br)
+					if k != "" {
+						t += fmt.Sprintf(evalBestRunsFmt, strings.Join(rs, ", "), len(rates)-1)
+					}
+				}
 				rec.Compared = append(rec.Compared, c)
 				rec.Gate, rec.GateText = k, t
 			}

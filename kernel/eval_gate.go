@@ -58,6 +58,45 @@ func evalAgainstBest(unitID string, br EvalBenchRun) (c EvalComparison, kind, te
 	return c, "", "", true
 }
 
+// evalBestAgain: the times an end-to-end run slower than the unit's fastest is run again, its
+// fastest run compared — the rate of 8 tokens over a second and a half moves by more than the
+// share between two runs of the same code: 12/10 07:02:15 a tree differing from the kept one in its
+// port map alone ran at 5.12 tok/s, the kept one's run at 05:26:12 5.29.
+const evalBestAgain = 2
+
+// %[1]s the rates of the runs, in order
+const evalBestRunsFmt = " (the run of e2e.sh, run %[2]d time(s) more as slower than that: %[1]s tok/s; the fastest whose generated tokens are the first run's is compared)"
+
+// evalBestOfRuns: first and up to n runs more by again, stopping at one not slower than the unit's
+// fastest by evalAgainstBest; the fastest whose generated tokens are first's (judged on first),
+// and every run's rate in order.
+func evalBestOfRuns(unitID string, first EvalBenchRun, again func() EvalBenchRun, n int) (EvalBenchRun, []float64) {
+	best, rates := first, []float64{e2eRateOf(first)}
+	same := func(a, b []int) bool {
+		if len(a) != len(b) || len(a) == 0 {
+			return false
+		}
+		for i := range a {
+			if a[i] != b[i] {
+				return false
+			}
+		}
+		return true
+	}
+	for i := 0; i < n; i++ {
+		if _, k, _, ok := evalAgainstBest(unitID, best); !ok || k == "" {
+			break
+		}
+		br := again()
+		r := e2eRateOf(br)
+		rates = append(rates, r)
+		if same(br.GeneratedIDs, first.GeneratedIDs) && r > e2eRateOf(best) {
+			best = br
+		}
+	}
+	return best, rates
+}
+
 func evalKey(label, unit string) string { return evalLabel(label) + "|" + unit }
 
 func evalWorse(port, other float64, better string) bool {
