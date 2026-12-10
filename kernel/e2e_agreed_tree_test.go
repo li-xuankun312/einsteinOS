@@ -19,7 +19,7 @@ func TestWhatDiffersFromTheTreeWhoseTokensAgreedIsSaid(t *testing.T) {
 		"src/driver/q35_attn.cu":            "a\nb\nc\n",
 		"src/kernels/gpu/moe_bf16_layer.cu": "m1\nm2\n",
 		"gone.cu":                           "g\n",
-	}, at)
+	}, at, 5.28)
 	if s := e2eAgreedSince("uint_ag", map[string]string{
 		"src/driver/q35_attn.cu":            "a\nb\nc\n",
 		"src/kernels/gpu/moe_bf16_layer.cu": "m1\nm2\n",
@@ -56,7 +56,7 @@ func TestTheParkedTreeWhoseTokensAgreedIsTheOneToContinueFrom(t *testing.T) {
 	e2eAgreedMu.Unlock()
 	files := map[string]string{"a.cu": "one\ntwo\n", "b.hpp": "x\n"}
 	at := time.Date(2026, 12, 9, 15, 57, 48, 0, time.Local)
-	noteE2EAgreedTree("up", files, at)
+	noteE2EAgreedTree("up", files, at, 5.28)
 	if !e2eAgreedParks("up", map[string]string{"a.cu": "one\ntwo\n", "b.hpp": "x\n"}) {
 		t.Fatal("the same files are the agreeing tree")
 	}
@@ -71,5 +71,35 @@ func TestTheParkedTreeWhoseTokensAgreedIsTheOneToContinueFrom(t *testing.T) {
 	p, had := e2eAgreedParkOf("up")
 	if !had || p.Branch != "b-wip-up-cont" || p.SHA != "abc1234567" {
 		t.Fatalf("%+v %v", p, had)
+	}
+}
+
+// 12/09 15:57:48 the tokens agreed at 5.28 tok/s, 12/10 01:56:26 at 1.88: the faster tree stays, a
+// tree as fast or faster replaces it, and where the replaced one was parked is no longer the kept one's
+func TestASlowerTreeWhoseTokensAgreeDoesNotReplaceAFasterOne(t *testing.T) {
+	e2eAgreedMu.Lock()
+	delete(e2eAgreedBy, "us")
+	delete(e2eAgreedParkBy, "us")
+	e2eAgreedMu.Unlock()
+	fast := map[string]string{"moe.cu": "fast\n"}
+	at := time.Date(2026, 12, 9, 15, 57, 48, 0, time.Local)
+	if !noteE2EAgreedTree("us", fast, at, 5.28) {
+		t.Fatal("the first tree whose tokens agree is kept")
+	}
+	noteE2EAgreedPark("us", "b-wip-us", "aaa", at)
+	if noteE2EAgreedTree("us", map[string]string{"moe.cu": "slow\n"}, at.Add(10*time.Hour), 1.88) {
+		t.Fatal("a slower tree replaced the faster one")
+	}
+	if k, _ := e2eAgreedTreeOf("us"); k.Rate != 5.28 || k.Files["moe.cu"] != "fast\n" {
+		t.Fatalf("%+v", k)
+	}
+	if _, had := e2eAgreedParkOf("us"); !had {
+		t.Fatal("the kept tree's park stays")
+	}
+	if !noteE2EAgreedTree("us", map[string]string{"moe.cu": "faster\n"}, at.Add(11*time.Hour), 6.1) {
+		t.Fatal("a faster tree is kept")
+	}
+	if _, had := e2eAgreedParkOf("us"); had {
+		t.Fatal("the replaced tree's park is not the new tree's")
 	}
 }

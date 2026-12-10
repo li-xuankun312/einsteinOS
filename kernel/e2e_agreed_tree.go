@@ -20,6 +20,7 @@ import (
 type e2eAgreedTree struct {
 	At    time.Time
 	Files map[string]string // path → contents, as the mirror held them
+	Rate  float64           // the tok/s the kernel measured for that verification's run
 }
 
 var (
@@ -27,15 +28,25 @@ var (
 	e2eAgreedBy = map[string]e2eAgreedTree{}
 )
 
-// noteE2EAgreedTree keeps the unit's files as a verification whose tokens agreed saw them.
-func noteE2EAgreedTree(unitID string, files map[string]string, at time.Time) {
+// noteE2EAgreedTree keeps the unit's files as a verification whose tokens agreed saw them, with
+// the rate its run measured — when no tree whose tokens agreed is kept yet, or its run is at least
+// as fast as the kept one's; a slower one leaves the kept tree as it is. Returns whether it was
+// kept. 12/10 01:56:26 the tokens agreed at 1.88 tok/s and the tree replaced that of 12/09
+// 15:57:48, whose tokens had agreed at 5.28.
+func noteE2EAgreedTree(unitID string, files map[string]string, at time.Time, rate float64) bool {
+	e2eAgreedMu.Lock()
+	defer e2eAgreedMu.Unlock()
+	if t, had := e2eAgreedBy[unitID]; had && rate < t.Rate {
+		return false
+	}
 	kept := make(map[string]string, len(files))
 	for f, c := range files {
 		kept[f] = c
 	}
-	e2eAgreedMu.Lock()
-	e2eAgreedBy[unitID] = e2eAgreedTree{At: at, Files: kept}
-	e2eAgreedMu.Unlock()
+	e2eAgreedBy[unitID] = e2eAgreedTree{At: at, Files: kept, Rate: rate}
+	// where an earlier tree was parked is that tree's, not this one's
+	delete(e2eAgreedParkBy, unitID)
+	return true
 }
 
 func e2eAgreedTreeOf(unitID string) (e2eAgreedTree, bool) {
@@ -92,6 +103,10 @@ func e2eAgreedSince(unitID string, now map[string]string) string {
 }
 
 // %[1]s the branch, %[2]s when its tokens agreed
+// %[1]s the repo, %[2]s the unit, %[3].2f this run's rate, %[4]s when the kept tree's run was,
+// %[5].2f its rate
+const e2eAgreedSlowerLogFmt = "dev_preverify: %[1]s unit %[2]s: the tokens of this verification's run agree at %.2[3]f tok/s; the tree kept is the one whose run at %[4]s agreed at %.2[5]f tok/s"
+
 const e2eAgreedParkFmt = "dev_preverify: %[3]s unit %[4]s: the tree whose tokens are the implementation's is parked on %[1]s, measured at %[2]s — a run stopped before this attempt ends continues from it, not from a later tree"
 
 // e2eAgreedParks: whether this verification's tree, which a park is about to put on wip, is the
