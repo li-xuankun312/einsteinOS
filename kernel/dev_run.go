@@ -1385,8 +1385,9 @@ func (r *devRun) reviewBlame(unit DevPlanNode, verdict string) []string {
 			sources[l.ID] = req.Sources
 		}
 	}
-	blames := blameOnBranch(dir, r.branch, unit.ID, verdict, sources, inPlan)
-	if dropped := outsidePlan(blameOnBranch(dir, r.branch, unit.ID, verdict, sources, nil), inPlan); len(dropped) > 0 {
+	own := devUnitPriorFiles(dir, r.branch, unit.ID)
+	blames := blameOnBranch(dir, r.branch, unit.ID, verdict, sources, inPlan, own)
+	if dropped := outsidePlan(blameOnBranch(dir, r.branch, unit.ID, verdict, sources, nil, own), inPlan); len(dropped) > 0 {
 		log.Printf(reviewOutsidePlanFmt, r.repo, unit.ID, strings.Join(dropped, " "), map[bool]string{true: "the verdict is unit " + unit.ID + "'s", false: "units of this plan: " + strings.Join(blames, " ")}[len(blames) == 0])
 	}
 	return blames
@@ -1413,8 +1414,13 @@ func outsidePlan(ids []string, inPlan map[string]bool) []string {
 // are owners: the dev branch keeps the port maps of earlier commits' plans, whose units never
 // run again — 11/10 14:36 unit p81030368e8's review faulted src/ilu_kv_q8.cu, owned only by
 // u02c65ed515, u649794726a, ub6cd72ef49 and uebd9b81357 of earlier plans; those four were
-// "reopened", none ran, and p81030368e8 passed with the bug in place.
-func blameOnBranch(dir, branch, unitID, verdict string, sources map[string][]string, inPlan map[string]bool) []string {
+// "reopened", none ran, and p81030368e8 passed with the bug in place. Nobody either when a file
+// whose owners it finds is one of own, the files unitID's own commits on the branch wrote
+// (devUnitPriorFiles): a verdict on what the unit under review changed in another unit's file
+// is the unit's — 12/10 the integration unit had renamed THREADS of src/kernels/gpu/gemv_bf16.cu,
+// pcd027bc02f's counterpart, to GEMV_THREADS, and a verdict on it would have reopened
+// pcd027bc02f for the integration unit's doing.
+func blameOnBranch(dir, branch, unitID, verdict string, sources map[string][]string, inPlan map[string]bool, own []string) []string {
 	owners := planOwners(reviewOwners(verdict, portMapOwners(dir, branch), sources), inPlan)
 	if len(owners) == 0 {
 		owners = planOwners(reviewSymbolOwners(verdict, portMapEntries(dir, branch), func(f string) string {
@@ -1422,7 +1428,14 @@ func blameOnBranch(dir, branch, unitID, verdict string, sources map[string][]str
 			return string(b)
 		}), inPlan)
 	}
-	for _, units := range owners {
+	mine := map[string]bool{}
+	for _, f := range own {
+		mine[f] = true
+	}
+	for f, units := range owners {
+		if mine[f] {
+			return nil
+		}
 		for _, u := range units {
 			if u == unitID {
 				return nil

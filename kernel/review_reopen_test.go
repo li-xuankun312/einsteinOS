@@ -180,7 +180,7 @@ func TestStoredReviewFailuresAreAttributedOnResume(t *testing.T) {
 		t.Fatal("as it stands the plan asks to split it")
 	}
 	blame := func(u DevPlanNode, verdict string) []string {
-		return blameOnBranch(dir, branch, u.ID, verdict, map[string][]string{u.ID: u.Sources}, nil)
+		return blameOnBranch(dir, branch, u.ID, verdict, map[string][]string{u.ID: u.Sources}, nil, nil)
 	}
 	blames := resumeStoredReviewFailure(p, unit, branch, blame)
 	if len(blames) != 1 || blames[0] != "u41e2bf114f" {
@@ -264,11 +264,11 @@ func TestABlameOnUnitsOutsideThePlanIsNoBlame(t *testing.T) {
 	git("commit", "-qm", "units")
 
 	verdict := "kv_append_q8_step (kv_q8_kernels.hpp, implemented in src/ilu_kv_q8.cu) quantizes with unrounded 127/amax instead of the stored fp16 scale the kv_cache_q8 theory requires, and this unit's test never exercises it."
-	if got := blameOnBranch(dir, branch, "p81030368e8", verdict, nil, nil); len(got) != 1 || got[0] != "u02c65ed515" {
+	if got := blameOnBranch(dir, branch, "p81030368e8", verdict, nil, nil, nil); len(got) != 1 || got[0] != "u02c65ed515" {
 		t.Fatalf("with every port map an owner the unit of the earlier plan is blamed: %v", got)
 	}
 	plan := map[string]bool{"p81030368e8": true, "u0063babba8": true}
-	if got := blameOnBranch(dir, branch, "p81030368e8", verdict, nil, plan); len(got) != 0 {
+	if got := blameOnBranch(dir, branch, "p81030368e8", verdict, nil, plan, nil); len(got) != 0 {
 		t.Fatalf("no unit of this plan owns src/ilu_kv_q8.cu: the verdict is p81030368e8's own, got %v", got)
 	}
 }
@@ -377,5 +377,48 @@ func TestAUnitCommittedAfterTheIntegrationMakesItStale(t *testing.T) {
 	git("commit", "-q", "--allow-empty", "-m", "unit uintegratione5509707730d: [compile=pass smoke=pass gate=ok]")
 	if got := integrationStale(dir, branch, p, leaves); got != "" {
 		t.Fatalf("the integration's commit is the last: %q", got)
+	}
+}
+
+// 12/10 the integration unit renamed THREADS of src/kernels/gpu/gemv_bf16.cu, the counterpart
+// pcd027bc02f's port map names, to GEMV_THREADS. A verdict on that file in the integration
+// unit's review is the integration unit's own failure: the file is one its commits wrote, and
+// pcd027bc02f, whose map claims it, is not reopened for it. A file the unit under review never
+// wrote is blamed on its owner as before.
+func TestAVerdictOnAFileTheReviewedUnitWroteIsItsOwn(t *testing.T) {
+	const branch = "einsteinOS/dev-c880662efd"
+	dir := t.TempDir()
+	git := func(a ...string) {
+		c := exec.Command("git", append([]string{"-C", dir}, a...)...)
+		c.Env = append(os.Environ(), "GIT_AUTHOR_NAME=t", "GIT_AUTHOR_EMAIL=t@t", "GIT_COMMITTER_NAME=t", "GIT_COMMITTER_EMAIL=t@t")
+		if out, err := c.CombinedOutput(); err != nil {
+			t.Fatalf("git %v: %s", a, out)
+		}
+	}
+	write := func(f, text string) {
+		p := filepath.Join(dir, f)
+		os.MkdirAll(filepath.Dir(p), 0o755)
+		os.WriteFile(p, []byte(text), 0o644)
+	}
+	git("init", "-q", "-b", branch)
+	write(PortMapPath("pcd027bc02f"), "src/kernels/cuda/bf16_gemv.cu\tTHREADS\tsrc/kernels/gpu/gemv_bf16.cu\tTHREADS\n")
+	write(PortMapPath("u7991572426"), "src/prefill/kernels.cu\tkv_append_kernel\tsrc/prefill/kernels.cu\tkv_append_kernel\n")
+	write("src/kernels/gpu/gemv_bf16.cu", "constexpr int THREADS = 256;\n")
+	write("src/prefill/kernels.cu", "__global__ void kv_append_kernel(const float* x) {\n}\n")
+	git("add", "-A")
+	git("commit", "-qm", "unit pcd027bc02f: gemv")
+	write("src/kernels/gpu/gemv_bf16.cu", "constexpr int GEMV_THREADS = 256;\n")
+	git("commit", "-qam", "unit uintegration01529aaa82b9: one translation unit")
+	own := []string{"src/kernels/gpu/gemv_bf16.cu"}
+	verdict := "src/kernels/gpu/gemv_bf16.cu renames THREADS to GEMV_THREADS, and the port map of the unit that wrote it still names THREADS"
+	if got := blameOnBranch(dir, branch, "uintegration01529aaa82b9", verdict, nil, nil, nil); len(got) != 1 || got[0] != "pcd027bc02f" {
+		t.Fatalf("without the unit's own files the owner by port map is blamed: %v", got)
+	}
+	if got := blameOnBranch(dir, branch, "uintegration01529aaa82b9", verdict, nil, nil, own); len(got) != 0 {
+		t.Fatalf("a file the integration unit's commits wrote: the verdict is its own, got %v", got)
+	}
+	other := "src/prefill/kernels.cu kv_append_kernel takes a pointer to 8-bit data and none to 16-bit"
+	if got := blameOnBranch(dir, branch, "uintegration01529aaa82b9", other, nil, nil, own); len(got) != 1 || got[0] != "u7991572426" {
+		t.Fatalf("a file the unit never wrote is its owner's: %v", got)
 	}
 }
