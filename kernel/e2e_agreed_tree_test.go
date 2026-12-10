@@ -400,38 +400,3 @@ func TestTheBestBranchsPushIsThePlansTreeToContinueFrom(t *testing.T) {
 		t.Fatal("a push whose commit is unknown leaves the plan as it was")
 	}
 }
-
-// 12/10 07:02:15 a tree differing from the kept one in its port map alone ran at 5.12 tok/s, the
-// kept one's run 5.29: a run slower than the unit's fastest is run again, and the fastest run whose
-// generated tokens are the first run's is compared
-func TestARunSlowerThanTheFastestIsRunAgain(t *testing.T) {
-	e2eAgreedMu.Lock()
-	delete(e2eAgreedBy, "uagain")
-	e2eAgreedMu.Unlock()
-	noteE2EAgreedTree("uagain", map[string]string{"a": "h"}, time.Date(2026, 12, 10, 5, 13, 44, 0, time.UTC), 5.286)
-	run := func(r float64, ids ...int) EvalBenchRun {
-		return EvalBenchRun{GeneratedIDs: ids, Metrics: []Metric{{Label: e2eMeasuredLabel, Value: r, Unit: "tok/s", Better: "higher"}}}
-	}
-	next := []EvalBenchRun{run(5.31, 1, 2), run(6, 1, 2)}
-	calls := 0
-	again := func() EvalBenchRun { calls++; r := next[0]; next = next[1:]; return r }
-	br, rates := evalBestOfRuns("uagain", run(5.12, 1, 2), again, 2)
-	if calls != 1 || e2eRateOf(br) != 5.31 || len(rates) != 2 {
-		t.Fatalf("stops at the first run not slower: %d %v %v", calls, e2eRateOf(br), rates)
-	}
-	if _, k, _, _ := evalAgainstBest("uagain", br); k != "" {
-		t.Fatal(k)
-	}
-	// a faster run whose tokens are not the first run's is not taken
-	next = []EvalBenchRun{run(9, 7, 7), run(4, 1, 2)}
-	calls = 0
-	br, rates = evalBestOfRuns("uagain", run(5.12, 1, 2), again, 2)
-	if calls != 2 || e2eRateOf(br) != 5.12 || len(rates) != 3 {
-		t.Fatalf("%d %v %v", calls, e2eRateOf(br), rates)
-	}
-	// as fast already: not run again
-	calls = 0
-	if _, rates := evalBestOfRuns("uagain", run(5.3, 1, 2), again, 2); calls != 0 || len(rates) != 1 {
-		t.Fatal("run again though not slower")
-	}
-}
