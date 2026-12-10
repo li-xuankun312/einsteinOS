@@ -971,7 +971,7 @@ func devVerifyOnly(cloneDir, mirror, branch, baseRef, unitID, gpuUsable string, 
 	}
 	// a file of the delta another unit changed on the branch since this unit's mirror was primed
 	// is not written over (units side by side, dev_schedule.go): the unit runs again, alone
-	if moved := branchMovedUnder(cloneDir, mirror, base, changed, removed); len(moved) > 0 {
+	if moved := movedByOthers(cloneDir, branchMovedUnder(cloneDir, mirror, base, changed, removed), ownPushOn(unitID, baseRef)); len(moved) > 0 {
 		out.Err = fmt.Errorf("%w: %s", errBranchMoved, strings.Join(moved, " "))
 		log.Printf("dev_verify: unit %s: %d file(s) of its delta changed on %s since its mirror was primed (%s) — not verified over them", unitID, len(moved), baseRef, strings.Join(moved, " "))
 		return out
@@ -1179,6 +1179,44 @@ func integrationRepoKernels(ws string, req UnitRequirements) map[string]bool {
 
 // errBranchMoved: the delta touches files the branch changed since the unit's mirror was primed.
 var errBranchMoved = errors.New("the branch changed files of this delta since the unit started")
+
+// ownPushOn: the files of the unit's tree whose tokens agreed, path → sha256 (wholeTreeOf), when
+// the kernel pushed that tree onto baseRef, the branch the attempt's mirror was primed from — nil
+// when it was pushed elsewhere or not at all. An attempt continuing from the unit's best branch
+// has its own base moved by that push, which parkTarget keeps a rejected tree's park from doing.
+func ownPushOn(unitID, baseRef string) map[string]string {
+	p, ok := e2eAgreedParkOf(unitID)
+	if !ok || p.Branch != baseRef {
+		return nil
+	}
+	t, ok := e2eAgreedTreeOf(unitID)
+	if !ok {
+		return nil
+	}
+	return t.Files
+}
+
+// movedByOthers: of the files branchMovedUnder found changed on the tip in tipDir, those the tip
+// does not hold as own, the unit's own push onto the branch (ownPushOn), left them. 12/10
+// 10:21:51 the integration unit's tree whose tokens agreed at 5.48 tok/s was pushed onto
+// <wip>-best, the base its attempt had continued from; src/kernels/gpu/moe_bf16_layer.cu of that
+// push was taken for another unit's change at 10:21:56 and 11:39:28, and the attempt's 1h17m of
+// work ran again with the tree that had passed never merged.
+func movedByOthers(tipDir string, moved []string, own map[string]string) []string {
+	if own == nil {
+		return moved
+	}
+	var out []string
+	for _, f := range moved {
+		now, err := digestFile(filepath.Join(tipDir, filepath.FromSlash(f)))
+		was, had := own[f]
+		if (err == nil) == had && (!had || now == was) {
+			continue // the tip holds it as the unit's own push left it
+		}
+		out = append(out, f)
+	}
+	return out
+}
 
 // branchMovedUnder: the files of a delta (changed or removed) that the tip in tipDir no longer
 // holds as the mirror's base had them — another unit's commit changed them meanwhile — and
