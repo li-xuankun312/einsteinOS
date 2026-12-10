@@ -14,7 +14,7 @@ import (
 func TestWhatDiffersFromTheTreeWhoseTokensAgreedIsSaid(t *testing.T) {
 	t.Cleanup(func() { e2eAgreedMu.Lock(); delete(e2eAgreedBy, "uint_ag"); e2eAgreedMu.Unlock() })
 	none := func(string) (string, bool) { return "", false }
-	if s := e2eAgreedSince("uint_ag", map[string]string{"a.cu": "x\n"}, none, none); s != "" {
+	if s := e2eAgreedSince("uint_ag", map[string]string{"a.cu": "x\n"}, none, none, 0); s != "" {
 		t.Fatalf("no tree whose tokens agreed: %s", s)
 	}
 	at := time.Date(2026, 12, 9, 15, 57, 48, 0, time.Local)
@@ -27,7 +27,7 @@ func TestWhatDiffersFromTheTreeWhoseTokensAgreedIsSaid(t *testing.T) {
 		"src/driver/q35_attn.cu":            "a\nb\nc\n",
 		"src/kernels/gpu/moe_bf16_layer.cu": "m1\nm2\n",
 		"gone.cu":                           "g\n",
-	}, none, none); s != "" {
+	}, none, none, 0); s != "" {
 		t.Fatalf("the same files: %s", s)
 	}
 	// the digests are the files' sha256; their text is read: the kept tree's from its commit,
@@ -48,7 +48,7 @@ func TestWhatDiffersFromTheTreeWhoseTokensAgreedIsSaid(t *testing.T) {
 		"src/driver/q35_attn.cu":            "a\nb\nc\nd\ne\n",
 		"src/kernels/gpu/moe_bf16_layer.cu": "m1\nm2\n",
 		"new.cu":                            "n\n",
-	}, then, nowText)
+	}, then, nowText, 0)
 	if !strings.Contains(s, "the verification at 15:57:48") || !strings.Contains(s, "3 file(s) of the unit differ") {
 		t.Fatal(s)
 	}
@@ -144,10 +144,10 @@ func TestTheTreeWhoseTokensAgreedIsToldAcrossAttemptsWithOtherBases(t *testing.T
 		t.Fatal("the same tree under another base is the tree whose tokens agreed")
 	}
 	none := func(string) (string, bool) { return "", false }
-	if s := e2eAgreedSince("ub", now, none, none); s != "" {
+	if s := e2eAgreedSince("ub", now, none, none, 0); s != "" {
 		t.Fatalf("nothing differs: %s", s)
 	}
-	if s := e2eAgreedSince("ub", wholeTreeOf(baseB, map[string]string{"b.cu": "h5"}), none, none); !strings.Contains(s, "1 file(s) of the unit differ") || !strings.Contains(s, "b.cu") {
+	if s := e2eAgreedSince("ub", wholeTreeOf(baseB, map[string]string{"b.cu": "h5"}), none, none, 0); !strings.Contains(s, "1 file(s) of the unit differ") || !strings.Contains(s, "b.cu") {
 		t.Fatal(s)
 	}
 }
@@ -262,13 +262,31 @@ func TestTheLinesSinceTheTreeWhoseTokensAgreedAreCountedFromTheFilesText(t *test
 	noteE2EAgreedTree("ul", map[string]string{"src/moe.cu": "h1"}, time.Date(2026, 12, 9, 15, 57, 48, 0, time.Local), 5.28)
 	noteE2EAgreedPark("ul", best, KernelPushed("o/r", best), time.Now())
 	write(t, mirror, "src/moe.cu", "a\nx\ny\nz\n")
-	s := e2eAgreedSince("ul", map[string]string{"src/moe.cu": "h2"}, e2eAgreedTextIn(clone, "ul"), mirrorText(mirror))
+	s := e2eAgreedSince("ul", map[string]string{"src/moe.cu": "h2"}, e2eAgreedTextIn(clone, "ul"), mirrorText(mirror), 0)
 	if !strings.Contains(s, "src/moe.cu: 3 line(s) put in, 2 taken out since") {
 		t.Fatal(s)
 	}
 	// the kept tree's text not to be read: the file is said to differ, nothing counted
-	s = e2eAgreedSince("ul", map[string]string{"src/moe.cu": "h2"}, func(string) (string, bool) { return "", false }, mirrorText(mirror))
+	s = e2eAgreedSince("ul", map[string]string{"src/moe.cu": "h2"}, func(string) (string, bool) { return "", false }, mirrorText(mirror), 0)
 	if !strings.Contains(s, "src/moe.cu: differs from it") || strings.Contains(s, "line(s)") {
 		t.Fatal(s)
+	}
+}
+
+// 12/10 01:56:26 the tokens agreed at 1.88 tok/s, and nothing sent back said a tree whose tokens
+// agreed had run at 5.28: both rates are said, as measured
+func TestTheRateOfTheTreeWhoseTokensAgreedIsSaidBesideThisRunsRate(t *testing.T) {
+	e2eAgreedMu.Lock()
+	delete(e2eAgreedBy, "urt")
+	delete(e2eAgreedParkBy, "urt")
+	e2eAgreedMu.Unlock()
+	noteE2EAgreedTree("urt", map[string]string{"moe.cu": "h1"}, time.Date(2026, 12, 9, 15, 57, 48, 0, time.Local), 5.28)
+	none := func(string) (string, bool) { return "", false }
+	s := e2eAgreedSince("urt", map[string]string{"moe.cu": "h2"}, none, none, 1.8812)
+	if !strings.Contains(s, "at 5.28 tok/s, the fastest whose tokens agreed") || !strings.Contains(s, "this verification's end-to-end run: 1.88 tok/s, the tree above's 5.28") {
+		t.Fatal(s)
+	}
+	if s := e2eAgreedSince("urt", map[string]string{"moe.cu": "h2"}, none, none, 0); strings.Contains(s, "this verification's") {
+		t.Fatalf("no run measured in this verification: %s", s)
 	}
 }

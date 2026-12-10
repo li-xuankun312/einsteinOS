@@ -148,7 +148,11 @@ func e2eAgreedWriteLocked(unitID string) {
 
 const (
 	// %[1]s when that verification was, %[2]d the files apart, %[3]s them
-	e2eAgreedSinceFmt = "\n[THE UNIT'S LAST TREE WHOSE TOKENS WERE THE IMPLEMENTATION'S, AND WHAT DIFFERS FROM IT NOW — measured from the mirror]\nthe end-to-end run of the verification at %[1]s generated the tokens Qwen3_5MoeForCausalLM generates; %[2]d file(s) of the unit differ from the tree it ran on:\n%[3]s\n"
+	e2eAgreedSinceFmt = "\n[THE UNIT'S LAST TREE WHOSE TOKENS WERE THE IMPLEMENTATION'S, AND WHAT DIFFERS FROM IT NOW — measured from the mirror]\nthe end-to-end run of the verification at %[1]s generated the tokens Qwen3_5MoeForCausalLM generates%[4]s; %[2]d file(s) of the unit differ from the tree it ran on:\n%[3]s\n%[5]s"
+	// %[1].2f the kept tree's rate
+	e2eAgreedRateFmt = " at %.2[1]f tok/s, the fastest whose tokens agreed"
+	// %[1].2f this verification's rate, %[2].2f the kept tree's
+	e2eAgreedRateNowFmt = "this verification's end-to-end run: %.2[1]f tok/s, the tree above's %.2[2]f\n"
 	// %[1]s the file, %[2]d lines in, %[3]d lines out
 	e2eAgreedFileFmt = "  %[1]s: %[2]d line(s) put in, %[3]d taken out since"
 	// %[1]s the file, its lines not counted: the kept tree's text of it was not to be read
@@ -164,7 +168,10 @@ const (
 // are the unit's own and the conversation can read them. now holds each file's sha256; its text
 // is read by nowText, and the kept tree's by thenText (the commit it was pushed as): counted from
 // the digests, every file differing was one line put in and one taken out.
-func e2eAgreedSince(unitID string, now map[string]string, thenText, nowText func(string) (string, bool)) string {
+// rateNow: the tok/s this verification's run measured, 0 when it measured none — said beside the
+// kept tree's. 12/10 01:56:26 the tokens agreed at 1.88 tok/s, and nothing the verification sent
+// back said a tree whose tokens agreed had run at 5.28.
+func e2eAgreedSince(unitID string, now map[string]string, thenText, nowText func(string) (string, bool), rateNow float64) string {
 	t, ok := e2eAgreedTreeOf(unitID)
 	if !ok {
 		return ""
@@ -199,7 +206,14 @@ func e2eAgreedSince(unitID string, now map[string]string, thenText, nowText func
 	if len(shown) > e2eAgreedShownMax {
 		shown = append(append([]string(nil), shown[:e2eAgreedShownMax]...), fmt.Sprintf("  (+%d more)", len(apart)-e2eAgreedShownMax))
 	}
-	return fmt.Sprintf(e2eAgreedSinceFmt, t.At.Format("15:04:05"), len(apart), strings.Join(shown, "\n"))
+	rate, beside := "", ""
+	if t.Rate > 0 {
+		rate = fmt.Sprintf(e2eAgreedRateFmt, t.Rate)
+		if rateNow > 0 {
+			beside = fmt.Sprintf(e2eAgreedRateNowFmt, rateNow, t.Rate)
+		}
+	}
+	return fmt.Sprintf(e2eAgreedSinceFmt, t.At.Format("15:04:05"), len(apart), strings.Join(shown, "\n"), rate, beside)
 }
 
 // %[1]s the branch, %[2]s when its tokens agreed
