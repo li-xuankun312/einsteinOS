@@ -112,3 +112,18 @@ const (
 	passedPushOtherKernelFmt   = "the gates of the tree taken at %[1]s were measured by the kernel's build %[2]s; this review is run by %[3]s, and a gate this build has that that one did not was not measured on the tree"
 	passedPushKernelUnrecorded = "not recorded"
 )
+
+// passedPushStatus: the status a record of a pushed tree keeps — the verification's, and the
+// attempt's conversation as dev_conv, the key a review reads it by (pr_exec.go). 12/11 1de153fd
+// resumed a unit's review from its record with no conversation: the review of 08:37:23 that
+// day, given none, answered FAIL for what it could not read.
+func passedPushStatus(st map[string]string, conv string) map[string]string {
+	out := make(map[string]string, len(st)+1)
+	for k, v := range st {
+		out[k] = v
+	}
+	if conv != "" {
+		out["dev_conv"] = conv
+	}
+	return out
+}

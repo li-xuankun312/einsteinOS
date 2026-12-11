@@ -753,7 +753,11 @@ func (r *devRun) runUnit(unit DevPlanNode, idx, total int) (stdout string, passe
 					// ends reviews the unit from it, not verifying the tree again
 					if o := devPushWon(cloneDir, r.devRepo, r.branch, baseRef, unit.ID, nodeDesc(unit), won); o.Err == nil {
 						wonOut, wonPushed = o, true
-						plan.NotePassedPushed(unit.ID, DevPassedPush{Pushed: o.Pushed, SHA: wonPushSHA(r.devRepo, r.branch, baseRef), Kernel: kernelBuild(), At: startedAt, Status: o.Status, Changed: o.Changed, Removed: o.Removed})
+						conv := "" // the attempt's conversation, for a review resumed from the record
+						if child != 0 {
+							conv = getMeta(child).ConvID
+						}
+						plan.NotePassedPushed(unit.ID, DevPassedPush{Pushed: o.Pushed, SHA: wonPushSHA(r.devRepo, r.branch, baseRef), Kernel: kernelBuild(), At: startedAt, Status: passedPushStatus(o.Status, conv), Changed: o.Changed, Removed: o.Removed})
 						devPlanSave(r.repo, r.devRepo, r.branch, plan, fmt.Sprintf("plan: %s passed every gate, pushed into %s at once", unit.ID, r.branch))
 						log.Printf(devWonPushedLogFmt, r.repo, unit.ID, o.Pushed)
 					} else {
