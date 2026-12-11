@@ -594,7 +594,13 @@ func (r *devRun) runUnit(unit DevPlanNode, idx, total int) (stdout string, passe
 		defer UnregisterMirrorTip(mirror)
 	}
 
-	prompt := r.unitPrompt(unit, idx, total, attempt, fail, baseRef)
+	// a tree of the unit that passed every gate and was pushed before this run, its review not
+	// given: the unit is reviewed from it, with no planner, conversation or verification
+	resumed, hasResumed := plan.PassedPushedOf(unit.ID)
+	prompt := ""
+	if !hasResumed {
+		prompt = r.unitPrompt(unit, idx, total, attempt, fail, baseRef)
+	}
 	role := devUnitRole(unit.ID, idx, attempt)
 	log.Printf("dev_from_theorems: %s unit %d/%d id=%s attempt %d forking %s (prompt %d bytes, base %s, modules: %s)",
 		r.repo, idx+1, total, unit.ID, attempt, role, len(prompt), baseRef, nodeDesc(unit))
@@ -608,11 +614,22 @@ func (r *devRun) runUnit(unit DevPlanNode, idx, total int) (stdout string, passe
 	var child int64
 	var pre *preVerifyResult // the last verification run at a done line (dev_preverify.go)
 	// won: the attempt's first verification that passed every gate — its tree, as it was taken,
-	// is what the kernel pushes when the attempt ends (devPushWon)
+	// is pushed at once (devPushWon), and the plan records it (PassedPushed); wonOut, wonPushed:
+	// that push
 	var won *preVerifyResult
+	var wonOut UnitVerifyOutcome
+	wonPushed := false
+	if hasResumed {
+		wonOut = UnitVerifyOutcome{Verified: true, Pushed: resumed.Pushed, Status: map[string]string{}, Changed: resumed.Changed, Removed: resumed.Removed, Result: VerifyResult{Compile: "pass", Smoke: "pass"}}
+		for k, v := range resumed.Status {
+			wonOut.Status[k] = v
+		}
+		won, wonPushed = &preVerifyResult{ok: true, out: wonOut, at: resumed.At}, true
+		log.Printf(devPassedPushedResumeFmt, r.repo, unit.ID, resumed.At.UTC().Format("01/02 15:04:05"), resumed.Pushed)
+	}
 	var convID string
 	var status map[string]string
-	for try := 1; try <= 5; try++ {
+	for try := 1; won == nil && try <= 5; try++ {
 		var ferr error
 		r.whileWaiting(func() { waitRoleEnded(role, r.repo, unit.ID) })
 		unchanged := 0
@@ -716,6 +733,16 @@ func (r *devRun) runUnit(unit DevPlanNode, idx, total int) (stdout string, passe
 				if won == nil {
 					won = pre
 					log.Printf(devWonLogFmt, r.repo, unit.ID, startedAt.UTC().Format("15:04:05"), len(heldChanged), len(heldRemoved))
+					// pushed at once, and the plan records it: a run stopped before the attempt
+					// ends reviews the unit from it, not verifying the tree again
+					if o := devPushWon(cloneDir, r.devRepo, r.branch, baseRef, unit.ID, nodeDesc(unit), won); o.Err == nil {
+						wonOut, wonPushed = o, true
+						plan.NotePassedPushed(unit.ID, DevPassedPush{Pushed: o.Pushed, At: startedAt, Status: o.Status, Changed: o.Changed, Removed: o.Removed})
+						devPlanSave(r.repo, r.devRepo, r.branch, plan, fmt.Sprintf("plan: %s passed every gate, pushed into %s at once", unit.ID, r.branch))
+						log.Printf(devWonPushedLogFmt, r.repo, unit.ID, o.Pushed)
+					} else {
+						log.Printf(devWonPushLaterLogFmt, r.repo, unit.ID, o.Err)
+					}
 				} else {
 					os.RemoveAll(held)
 				}
@@ -990,7 +1017,9 @@ func (r *devRun) runUnit(unit DevPlanNode, idx, total int) (stdout string, passe
 		defer os.RemoveAll(won.held)
 	}
 	for try := 1; try <= 3; try++ {
-		if won != nil {
+		if won != nil && wonPushed {
+			out = wonOut
+		} else if won != nil {
 			out = devPushWon(cloneDir, r.devRepo, r.branch, baseRef, unit.ID, nodeDesc(unit), won)
 		} else if out.Verified {
 			out = devRetryPush(cloneDir, mirror, r.devRepo, r.branch, baseRef, unit.ID, out)
@@ -1453,6 +1482,18 @@ func devPushWon(cloneDir, devRepo, branch, baseRef, unitID, desc string, won *pr
 // %[1]s the unit, %[2]s what it is, %[3]s compile, %[4]s smoke, %[5]s the gate, %[6]s the kernels
 // launched, %[7]s when the tree was taken
 const devWonMsgFmt = "unit %[1]s: %[2]s [compile=%[3]s smoke=%[4]s gate=%[5]s kernels=%[6]s, verified by the kernel on the tree taken at %[7]s]"
+
+// %[1]s the repo, %[2]s the unit, %[3]s where it is pushed
+const devWonPushedLogFmt = "dev_verify: %[1]s unit %[2]s: the tree that passed every gate is pushed into %[3]s at once and the plan records it — a run started before its review reviews it from there"
+
+// %[1]s the repo, %[2]s the unit, %[3]v the error
+const devWonPushLaterLogFmt = "dev_verify: %[1]s unit %[2]s: the tree that passed every gate was not pushed at once (%[3]v) — it is pushed when the attempt ends"
+
+// %[1]s the repo, %[2]s the unit, %[3]s when its tree was taken, %[4]s where it was pushed.
+// 12/11 13:20:22 pd8e380f419's tree passed every gate and was held in memory until its attempt
+// ended; a restart then would have verified it again, and every restart of the day had to be
+// timed around such a unit.
+const devPassedPushedResumeFmt = "dev_from_theorems: %[1]s unit %[2]s: its tree taken at %[3]s passed every gate and was pushed into %[4]s before this run — it is reviewed from that, with no planner, conversation or verification"
 
 // %[1]s the repo, %[2]s the unit, %[3]s the branch, %[4]s its commit. 12/11 07:33:57 an attempt
 // continued from the parked tree and the unit's conversation wrote src/driver/generate_cli.cpp at

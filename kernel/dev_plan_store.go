@@ -28,6 +28,7 @@ import (
 	"path"
 	"sort"
 	"strings"
+	"time"
 )
 
 const (
@@ -118,7 +119,11 @@ type DevPlan struct {
 	// the unit again from there (11/20 02:49 the integration unit's attempt 1 was stopped and
 	// its 25 files were written anew at 03:38). The attempt's end, passed or failed, clears it.
 	InProgress map[string]DevFailure `json:"in_progress,omitempty"`
-	InfraFails int                   `json:"infra_fails"` // consecutive git/push failures (not the child's fault)
+	// PassedPushed: a unit whose attempt's tree passed every gate and was pushed into the dev
+	// branch at once (dev_run.go, devPushWon), with that verification's status — unit id -> it. A
+	// run started before the unit's review reviews it from here. Its review's verdict clears it.
+	PassedPushed map[string]DevPassedPush `json:"passed_pushed,omitempty"`
+	InfraFails   int                      `json:"infra_fails"` // consecutive git/push failures (not the child's fault)
 	// ReviewPending: units whose code passed the real-machine verification and is on the dev
 	// branch, but whose review has not answered yet — unit id -> the verified status. A run
 	// that stops here (11/04 10:16:54: u9dc1be2eae pushed at 10:16:47, Ctrl+C before its
@@ -539,6 +544,7 @@ func (p *DevPlan) TakeReviewPending(id string) (map[string]string, bool) {
 
 func (p *DevPlan) MarkUnitPass(n DevPlanNode) {
 	delete(p.InProgress, n.ID)
+	delete(p.PassedPushed, n.ID)
 	p.withdrawIntegrationPass(n)
 	if len(n.Sources) > 0 || n.Integration {
 		if p.PortPass == nil {
@@ -592,6 +598,7 @@ func (p *DevPlan) SetConv(id, conv string) { p.setConv(id, conv) }
 // Fail records a failed attempt: counts it and remembers why.
 func (p *DevPlan) Fail(id string, f DevFailure) int {
 	delete(p.InProgress, id)
+	delete(p.PassedPushed, id)
 	if p.LastFailure == nil {
 		p.LastFailure = map[string]DevFailure{}
 	}
@@ -608,6 +615,29 @@ func (p *DevPlan) Fail(id string, f DevFailure) int {
 		return p.FixAttempts[id]
 	}
 	return p.BumpFix(id)
+}
+
+// DevPassedPush: what a verification that passed every gate pushed, and its status.
+type DevPassedPush struct {
+	Pushed  string            `json:"pushed"`
+	At      time.Time         `json:"at"`
+	Status  map[string]string `json:"status,omitempty"`
+	Changed []string          `json:"changed,omitempty"`
+	Removed []string          `json:"removed,omitempty"`
+}
+
+// NotePassedPushed records that the unit's tree passed every gate and was pushed.
+func (p *DevPlan) NotePassedPushed(id string, d DevPassedPush) {
+	if p.PassedPushed == nil {
+		p.PassedPushed = map[string]DevPassedPush{}
+	}
+	p.PassedPushed[id] = d
+}
+
+// PassedPushedOf: the unit's tree pushed after passing every gate, its review not yet given.
+func (p *DevPlan) PassedPushedOf(id string) (DevPassedPush, bool) {
+	d, ok := p.PassedPushed[id]
+	return d, ok
 }
 
 // NoteInProgress records where the attempt running now parked the tree it had rejected.
