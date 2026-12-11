@@ -49,7 +49,6 @@ func main() {
 	// spawned) running in the background indefinitely. Catch the signal here and
 	// kill them ourselves before exiting.
 	keepOnHangup()
-	log.SetOutput(newRunLog(os.Stderr))
 	sigCh := make(chan os.Signal, 1)
 	signal.Notify(sigCh, terminationSignals()...)
 	go func() {
