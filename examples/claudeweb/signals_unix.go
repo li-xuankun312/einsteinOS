@@ -23,4 +23,8 @@ func terminationSignals() []os.Signal {
 // conversations and builds with it, while the machine's own way to GitHub had not failed once.
 func keepOnHangup() {
 	signal.Ignore(syscall.SIGHUP)
+	// a write to the pipe a hung-up `tee` read from fails (runLog then writes to run.log)
+	// rather than ending the run: Go ends a program on a broken pipe on fd 1 or 2 unless
+	// SIGPIPE is notified
+	signal.Notify(make(chan os.Signal, 1), syscall.SIGPIPE)
 }
