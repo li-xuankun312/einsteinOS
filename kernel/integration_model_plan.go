@@ -2060,3 +2060,10 @@ func partNotStartedAfterWon(unitID, addr, part string) bool {
 
 // %[1]s unit, %[2]s the part, %[3]s how it stands, %[4]s when the tree that passed was taken
 const partNotStartedAfterWonFmt = "dev_from_theorems: integration unit %[1]s: part %[2]s (%[3]s) is not started again — the attempt's tree taken at %[4]s passed every gate, and it is what the attempt pushes"
+
+// partsRunning: how many part conversations of unitID run now, in this run.
+func partsRunning(unitID string) int {
+	partsLiveMu.Lock()
+	defer partsLiveMu.Unlock()
+	return partsLive[unitID]
+}

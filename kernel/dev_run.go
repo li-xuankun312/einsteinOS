@@ -1175,7 +1175,11 @@ func (r *devRun) reviewUnit(unit DevPlanNode, idx, total int, convID string, st 
 	}
 	// what the review changes in the mirror is measured (review_edits.go); the review works in
 	// the unit's own mirror, primed from the branch when the run resumes with the review
-	mirror := devUnitMirrorDir(r.devRepo, unit.ID)
+	mirror, own := reviewMirrorFor(devUnitMirrorDir(r.devRepo, unit.ID), partsRunning(unit.ID))
+	if own {
+		os.RemoveAll(mirror) // a review's mirror of an earlier review is not this one's
+		log.Printf(reviewOwnMirrorLogFmt, r.repo, unit.ID, partsRunning(unit.ID), mirror)
+	}
 	du.Mirror = mirror
 	if _, err := os.Stat(mirror); err != nil {
 		if dir, derr := devUnitCloneDir(r.devRepo, unit.ID); derr == nil && gitUseBranchFromRemote(dir, r.branch, r.branch) == nil {
