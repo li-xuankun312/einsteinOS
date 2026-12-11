@@ -597,6 +597,15 @@ func (r *devRun) runUnit(unit DevPlanNode, idx, total int) (stdout string, passe
 	// a tree of the unit that passed every gate and was pushed before this run, its review not
 	// given: the unit is reviewed from it, with no planner, conversation or verification
 	resumed, hasResumed := plan.PassedPushedOf(unit.ID)
+	if hasResumed {
+		// the record stands for the tree only while its commit is in the branch the run pushes to
+		if ok, why := passedPushStands(cloneDir, r.branch, resumed); !ok {
+			log.Printf(devPassedPushedGoneFmt, r.repo, unit.ID, resumed.At.UTC().Format("01/02 15:04:05"), why)
+			plan.DropPassedPushed(unit.ID)
+			devPlanSave(r.repo, r.devRepo, r.branch, plan, fmt.Sprintf("plan: %s pushed tree no longer on %s", unit.ID, r.branch))
+			hasResumed = false
+		}
+	}
 	prompt := ""
 	if !hasResumed {
 		prompt = r.unitPrompt(unit, idx, total, attempt, fail, baseRef)
@@ -737,7 +746,7 @@ func (r *devRun) runUnit(unit DevPlanNode, idx, total int) (stdout string, passe
 					// ends reviews the unit from it, not verifying the tree again
 					if o := devPushWon(cloneDir, r.devRepo, r.branch, baseRef, unit.ID, nodeDesc(unit), won); o.Err == nil {
 						wonOut, wonPushed = o, true
-						plan.NotePassedPushed(unit.ID, DevPassedPush{Pushed: o.Pushed, At: startedAt, Status: o.Status, Changed: o.Changed, Removed: o.Removed})
+						plan.NotePassedPushed(unit.ID, DevPassedPush{Pushed: o.Pushed, SHA: wonPushSHA(r.devRepo, r.branch, baseRef), At: startedAt, Status: o.Status, Changed: o.Changed, Removed: o.Removed})
 						devPlanSave(r.repo, r.devRepo, r.branch, plan, fmt.Sprintf("plan: %s passed every gate, pushed into %s at once", unit.ID, r.branch))
 						log.Printf(devWonPushedLogFmt, r.repo, unit.ID, o.Pushed)
 					} else {
@@ -1488,6 +1497,9 @@ const devWonPushedLogFmt = "dev_verify: %[1]s unit %[2]s: the tree that passed e
 
 // %[1]s the repo, %[2]s the unit, %[3]v the error
 const devWonPushLaterLogFmt = "dev_verify: %[1]s unit %[2]s: the tree that passed every gate was not pushed at once (%[3]v) — it is pushed when the attempt ends"
+
+// %[1]s the repo, %[2]s the unit, %[3]s when its tree was taken, %[4]s why the record does not stand
+const devPassedPushedGoneFmt = "dev_from_theorems: %[1]s unit %[2]s: its tree taken at %[3]s was recorded as pushed after passing every gate, but %[4]s — the record is dropped and the unit's attempt runs"
 
 // %[1]s the repo, %[2]s the unit, %[3]s when its tree was taken, %[4]s where it was pushed.
 // 12/11 13:20:22 pd8e380f419's tree passed every gate and was held in memory until its attempt

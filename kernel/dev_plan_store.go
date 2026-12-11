@@ -619,7 +619,10 @@ func (p *DevPlan) Fail(id string, f DevFailure) int {
 
 // DevPassedPush: what a verification that passed every gate pushed, and its status.
 type DevPassedPush struct {
-	Pushed  string            `json:"pushed"`
+	Pushed string `json:"pushed"`
+	// SHA: the commit the push put the tree in. 12/11 1de153fd recorded the branch alone, and a
+	// run started after the branch was set back would have reviewed a tree no longer on it
+	SHA     string            `json:"sha,omitempty"`
 	At      time.Time         `json:"at"`
 	Status  map[string]string `json:"status,omitempty"`
 	Changed []string          `json:"changed,omitempty"`
@@ -633,6 +636,9 @@ func (p *DevPlan) NotePassedPushed(id string, d DevPassedPush) {
 	}
 	p.PassedPushed[id] = d
 }
+
+// DropPassedPushed forgets the unit's record, its tree no longer on the branch it was pushed into.
+func (p *DevPlan) DropPassedPushed(id string) { delete(p.PassedPushed, id) }
 
 // PassedPushedOf: the unit's tree pushed after passing every gate, its review not yet given.
 func (p *DevPlan) PassedPushedOf(id string) (DevPassedPush, bool) {
