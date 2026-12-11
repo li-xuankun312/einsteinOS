@@ -1454,8 +1454,12 @@ func devPushWon(cloneDir, devRepo, branch, baseRef, unitID, desc string, won *pr
 // launched, %[7]s when the tree was taken
 const devWonMsgFmt = "unit %[1]s: %[2]s [compile=%[3]s smoke=%[4]s gate=%[5]s kernels=%[6]s, verified by the kernel on the tree taken at %[7]s]"
 
-// %[1]s the repo, %[2]s the unit, %[3]s the branch, %[4]s its commit
-const devParkedFirstLogFmt = "dev_from_theorems: %[1]s unit %[2]s: the attempt continues from %[3]s (%[4]s), the unit's parked tree whose tokens agreed — verified as it was parked before a conversation is started. 12/11 07:33:57 an attempt continued from it and the unit's conversation wrote src/driver/generate_cli.cpp at 07:38:49, calling bf16_moe_expert_cache_enable, _stats and _release, defined nowhere; the first verification, of that tree, failed to compile at 07:46:51, and the parked tree was not verified as itself"
+// %[1]s the repo, %[2]s the unit, %[3]s the branch, %[4]s its commit. 12/11 07:33:57 an attempt
+// continued from the parked tree and the unit's conversation wrote src/driver/generate_cli.cpp at
+// 07:38:49, calling bf16_moe_expert_cache_enable, _stats and _release, defined nowhere; the first
+// verification, of that tree, failed to compile at 07:46:51, and the parked tree was not verified
+// as itself.
+const devParkedFirstLogFmt = "dev_from_theorems: %[1]s unit %[2]s: the attempt continues from %[3]s (%[4]s), the unit's parked tree whose tokens agreed — verified as it was parked before a conversation is started"
 
 // %[1]s the repo, %[2]s the unit, %[3]s the branch
 const devParkedPassedLogFmt = "dev_from_theorems: %[1]s unit %[2]s: %[3]s passed every gate as it was parked — it is the attempt's; no conversation is started"
