@@ -488,11 +488,6 @@ func main() {
 			fmt.Println()
 		}
 	}
-	// the terminal is gone (or stdin was a file that ended): what the run started goes on until
-	// Ctrl-C or SIGTERM ends it (terminationSignals), as a run that outlives its terminal does
-	// (keepOnHangup) — returning from main would end it here
-	log.Printf("claudeweb: stdin ended — the run goes on; SIGTERM (kill %d) stops it, storing its plans first", os.Getpid())
-	select {}
 }
 
 func runChildProcess(pid int64, prompt string) {
