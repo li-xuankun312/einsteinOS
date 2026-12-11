@@ -1295,9 +1295,17 @@ func dev_review_unit_inner(pid int64, repo, branch string, unitNum, totalUnits i
 		c.WriteString(fmt.Sprintf(reviewPortStepFmt, status["port_map"]))
 	}
 	c.WriteString(reviewTheoryFact)
+	var files []ForkFile
 	if f, ok := reviewDevConvFile(repo, status); ok {
 		c.WriteString(fmt.Sprintf(reviewDevConvFmt, localUploadsPath(f.Name)))
-		SetForkFiles([]ForkFile{f})
+		files = append(files, f)
+	}
+	if f, ok := takeReviewTree(status["unit_id"]); ok {
+		c.WriteString(fmt.Sprintf(reviewTreeFmt, localUploadsPath(f.Name), branch, status["unit_files_on_branch"]))
+		files = append(files, f)
+	}
+	if len(files) > 0 {
+		SetForkFiles(files)
 	}
 	c.WriteString(reviewVerdictFact + DoneInstruction())
 	what := fmt.Sprintf(reviewWhatFmt, unitNum, totalUnits, status["compile"], status["smoke"])

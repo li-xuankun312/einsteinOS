@@ -1102,6 +1102,11 @@ func (r *devRun) reviewUnit(unit DevPlanNode, idx, total int, convID string, st 
 	// what the unit's own files did to the other passed units, measured on the branch it was
 	// merged into (review_others.go)
 	if dir, err := devUnitCloneDir(r.devRepo, unit.ID); err == nil {
+		// the unit's files as the branch holds them, for the reviewer to read (reviewTreeFile)
+		if f, n, ok := reviewTreeArchive(dir, r.branch, unit.ID); ok {
+			noteReviewTree(unit.ID, f)
+			st["unit_files_on_branch"] = fmt.Sprintf("%d", n)
+		}
 		if tree, err := branchTree(r.devRepo, r.branch, func() (string, error) { return dir, nil }); err == nil {
 			port, build := reviewOthersFacts(plan, unit.ID, tree, devUnitPriorFiles(dir, r.branch, unit.ID), r.shown, readBuildMemo)
 			os.RemoveAll(tree)
