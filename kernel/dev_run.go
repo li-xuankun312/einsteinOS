@@ -621,6 +621,13 @@ func (r *devRun) runUnit(unit DevPlanNode, idx, total int) (stdout string, passe
 			preVerifySettle(r.repo, unit.ID)
 			r.mu.Lock() // the conversation's goroutine; the unit's waits on it with the lock let go
 			defer r.mu.Unlock()
+			if won != nil {
+				// a tree of the attempt passed every gate: it is what the attempt pushes, and a
+				// change written since is neither verified nor in it (devPushWon)
+				log.Printf(devWonAgainLogFmt, r.repo, unit.ID, won.at.UTC().Format("15:04:05"))
+				endWhy = fmt.Sprintf(devWonReportFmt, won.at.UTC().Format("15:04:05"), preVerifyLogFields(won.out), len(won.heldChanged), len(won.heldRemoved))
+				return true, endWhy
+			}
 			if changed, removed, err := treeDelta(mirror, base); err == nil && pre.sameRejected(deltaDigest(mirror, changed, removed)) {
 				if fromMirror {
 					// a change of the mirror that left its delta that of the last verification is not a
@@ -1424,6 +1431,12 @@ func devPushWon(cloneDir, devRepo, branch, baseRef, unitID, desc string, won *pr
 // %[1]s the unit, %[2]s what it is, %[3]s compile, %[4]s smoke, %[5]s the gate, %[6]s the kernels
 // launched, %[7]s when the tree was taken
 const devWonMsgFmt = "unit %[1]s: %[2]s [compile=%[3]s smoke=%[4]s gate=%[5]s kernels=%[6]s, verified by the kernel on the tree taken at %[7]s]"
+
+// %[1]s when the tree was taken, %[2]s its verification's fields, %[3]d files changed, %[4]d removed
+const devWonReportFmt = "[THE ATTEMPT'S TREE] the verification of the tree taken at %[1]s passed every gate (%[2]s); that tree — %[3]d file(s) changed, %[4]d removed — is what the kernel pushes when the attempt ends. What was written to the mirror since is not in it and is not verified.\n"
+
+// %[1]s the repo, %[2]s the unit, %[3]s when the passed tree was taken
+const devWonAgainLogFmt = "dev_preverify: %[1]s unit %[2]s: a done line or a change of the mirror after the tree taken at %[3]s passed every gate — not verified; the conversations are told that tree is what the attempt pushes"
 
 // %[1]s the repo, %[2]s the unit, %[3]s when the tree was taken, %[4]d files changed, %[5]d removed
 const devWonLogFmt = "dev_verify: %[1]s unit %[2]s: the verification of the tree taken at %[3]s passed every gate — that tree (%[4]d file(s) changed, %[5]d removed) is what the attempt pushes when it ends"
