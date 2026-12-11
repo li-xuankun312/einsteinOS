@@ -1024,9 +1024,14 @@ func (r *devRun) runUnit(unit DevPlanNode, idx, total int) (stdout string, passe
 		plan.VerifySeen[unit.ID] = true
 	}
 	if convID != "" {
-		var settled bool
-		r.whileWaiting(func() { settled = WaitConvTree(convID, 90*time.Minute, 10*time.Second) })
-		if !settled {
+		waited, settled := attemptWaitsBelow(wonPushed, func() bool {
+			var settled bool
+			r.whileWaiting(func() { settled = WaitConvTree(convID, 90*time.Minute, 10*time.Second) })
+			return settled
+		})
+		if !waited {
+			log.Printf(attemptNotWaitedBelowFmt, r.repo, unit.ID, shortID(convID), won.at.UTC().Format("15:04:05"), wonOut.Pushed)
+		} else if !settled {
 			log.Printf("dev_from_theorems: %s unit %s: conversations below %s still running after 90 min", r.repo, unit.ID, shortID(convID))
 		}
 		if m := ConvManifest(convID); len(m.Children) > 0 {
