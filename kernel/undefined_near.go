@@ -19,6 +19,8 @@ import (
 	"slices"
 	"sort"
 	"strings"
+	"sync"
+	"time"
 )
 
 var undefinedRefRe = regexp.MustCompile("undefined reference to [`']([^'`]+)'")
@@ -50,6 +52,53 @@ func funcBaseName(sym string) string {
 // "" when nm is not here, no reference is undefined, or no object file was written.
 func undefinedRefNear(ws, out string) string { return undefinedRefNearFor(ws, "", out) }
 
+// the units whose links failed on a function of this run, by its name: unit -> when
+var (
+	undefinedSeenMu sync.Mutex
+	undefinedSeen   = map[string]map[string]time.Time{}
+)
+
+// undefinedElsewhere: the other units whose links failed in this run on the functions names,
+// and when, noting unitID's — 12/11 u4decb4e657, u5e0736f9b8, u649794726a and u8d6745405d each
+// failed three times on native_flash_attn_step between 12:46 and 13:0x, each conversation told
+// of its own link only.
+func undefinedElsewhere(unitID string, names []string, now time.Time) string {
+	undefinedSeenMu.Lock()
+	defer undefinedSeenMu.Unlock()
+	var b strings.Builder
+	for _, name := range names {
+		var others []string
+		for u, at := range undefinedSeen[name] {
+			if u != unitID {
+				others = append(others, fmt.Sprintf(undefinedElsewhereUnitFmt, u, at.Format("15:04:05")))
+			}
+		}
+		if len(others) > 0 {
+			sort.Strings(others)
+			b.WriteString(fmt.Sprintf(undefinedElsewhereLineFmt, name, strings.Join(others, ", ")))
+		}
+		if unitID != "" {
+			if undefinedSeen[name] == nil {
+				undefinedSeen[name] = map[string]time.Time{}
+			}
+			undefinedSeen[name][unitID] = now
+		}
+	}
+	if b.Len() == 0 {
+		return ""
+	}
+	return fmt.Sprintf(undefinedElsewhereFmt, b.String())
+}
+
+const (
+	// %[1]s the lines
+	undefinedElsewhereFmt = "[THE SAME FUNCTIONS THE LINKS OF OTHER UNITS OF THIS RUN FOUND NO DEFINITION OF — measured]\n%[1]s"
+	// %[1]s the function, %[2]s the units
+	undefinedElsewhereLineFmt = "  %[1]s: %[2]s\n"
+	// %[1]s the unit, %[2]s when its link last failed on it
+	undefinedElsewhereUnitFmt = "%[1]s at %[2]s"
+)
+
 // undefinedRefNearFor: undefinedRefNear for the verification of unitID — each source file it
 // names is given with the units whose port maps write into it (wsPortFileOwners).
 func undefinedRefNearFor(ws, unitID, out string) string {
@@ -70,6 +119,7 @@ func undefinedRefNearFor(ws, unitID, out string) string {
 	if len(names) == 0 {
 		return ""
 	}
+	elsewhere := undefinedElsewhere(unitID, names, time.Now())
 	last := map[string]bool{}
 	for b := range want {
 		last[lastName(b)] = true
@@ -78,7 +128,7 @@ func undefinedRefNearFor(ws, unitID, out string) string {
 	if defs == nil {
 		// the build writes its objects outside the workspace: 11/26 02:56:03 the link failed on
 		// baloon::rt::fail and nothing was given, build.sh writing to /tmp/baloon_integration_whole
-		return undefinedInSourcesFor(ws, unitID, names)
+		return undefinedInSourcesFor(ws, unitID, names) + elsewhere
 	}
 	var lb strings.Builder
 	n := 0
@@ -121,7 +171,7 @@ func undefinedRefNearFor(ws, unitID, out string) string {
 			}
 		}
 	}
-	return fmt.Sprintf(undefinedNearFmt, lb.String())
+	return fmt.Sprintf(undefinedNearFmt, lb.String()) + elsewhere
 }
 
 var multipleDefRe = regexp.MustCompile("multiple definition of [`']([^'`]+)'")
