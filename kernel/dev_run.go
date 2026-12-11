@@ -1138,6 +1138,9 @@ func (r *devRun) runUnit(unit DevPlanNode, idx, total int) (stdout string, passe
 	}
 
 	// ---- verified on the real machine and pushed; now the reviewer reads the real branch -----------------
+	if convID != "" {
+		st["dev_conv"] = convID // a run that stops before the review resumes it with this
+	}
 	plan.MarkReviewPending(unit.ID, st)
 	devPlanSave(r.repo, r.devRepo, r.branch, plan, fmt.Sprintf("plan: unit %s verified, review pending", unit.ID))
 	return r.reviewUnit(unit, idx, total, convID, st, stdout)

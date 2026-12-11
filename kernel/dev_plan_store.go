@@ -527,7 +527,8 @@ func (p *DevPlan) MarkReviewPending(id string, status map[string]string) {
 		p.ReviewPending = map[string]map[string]string{}
 	}
 	keep := map[string]string{}
-	for _, k := range []string{"compile", "smoke", "existing_code"} {
+	// dev_conv: the attempt's conversation, which a review resumed from here is given
+	for _, k := range []string{"compile", "smoke", "existing_code", "dev_conv"} {
 		if v := status[k]; v != "" {
 			keep[k] = v
 		}
