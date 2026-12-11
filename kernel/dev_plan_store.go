@@ -545,6 +545,16 @@ func (p *DevPlan) MarkUnitPass(n DevPlanNode) {
 			p.PortPass = map[string]bool{}
 		}
 		p.PortPass[n.ID] = true
+		// the unit's code is on the dev branch now: an attempt after its pass is withdrawn or
+		// it is reopened starts there, not from the base of the failure before it passed.
+		// 12/10 12:16:34 the integration unit was merged from <wip>-best at 5.48 tok/s; its
+		// pass was withdrawn at 17:38:15 when pcd027bc02f passed after it, and attempt 49
+		// started 18:42:57 from <wip>, set back to the kernel's 759164bf — a tree from before
+		// the merge, which ran at 1.87 tok/s with tokens not the implementation's until 00:02.
+		if f, ok := p.LastFailure[n.ID]; ok && f.BaseRef != "" {
+			f.BaseRef, f.BaseSHA = "", ""
+			p.LastFailure[n.ID] = f
+		}
 		return
 	}
 	for _, m := range n.Modules {
