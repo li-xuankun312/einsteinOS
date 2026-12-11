@@ -111,6 +111,9 @@ func buildCmdlines(build ProcTrace) []string {
 var (
 	unitBuildsMu sync.Mutex
 	unitBuilds   = map[string]ProcTrace{}
+	// unitBuildSeq: how many builds of the unit ran in this process — the build two end-to-end
+	// runs ran on is the same when the count is (e2ePreviewRateOf)
+	unitBuildSeq = map[string]int{}
 )
 
 func noteUnitBuild(unitID string, build ProcTrace) {
@@ -119,7 +122,14 @@ func noteUnitBuild(unitID string, build ProcTrace) {
 	}
 	unitBuildsMu.Lock()
 	unitBuilds[unitID] = build
+	unitBuildSeq[unitID]++
 	unitBuildsMu.Unlock()
+}
+
+func unitBuildSeqOf(unitID string) int {
+	unitBuildsMu.Lock()
+	defer unitBuildsMu.Unlock()
+	return unitBuildSeq[unitID]
 }
 
 func lastUnitBuild(unitID string) ProcTrace {

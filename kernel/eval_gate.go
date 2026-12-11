@@ -24,7 +24,9 @@ const (
 	// %[1]s when the kept run was verified
 	evalSourceBestFmt = "the unit's fastest end-to-end run whose tokens were the implementation's, at the verification of %[1]s"
 	// %[1]q the label, %[2]g the port, %[3]s the unit, %[4]s when the kept run was, %[5]g its rate, %[6]g the share
-	gateEvalBelowBestFmt = "integration_below_best: %[1]q: the port %[2]g %[3]s, the unit's fastest run whose tokens were the implementation's (the verification of %[4]s) %[5]g %[3]s — more than %[6]g%% slower"
+	// %[1]s each run's rate of the build
+	gateEvalBelowBestRunsFmt = " (the build's runs in this verification: %[1]s tok/s, the fastest compared)"
+	gateEvalBelowBestFmt     = "integration_below_best: %[1]q: the port %[2]g %[3]s, the unit's fastest run whose tokens were the implementation's (the verification of %[4]s) %[5]g %[3]s — more than %[6]g%% slower"
 )
 
 // evalAgainstBest: when nothing else was compared, the end-to-end run's rate against the unit's
@@ -34,7 +36,12 @@ const (
 // run a rate the kernel measured. 12/10 02:52:06 to 05:26:33 the evaluations' runs generated the
 // implementation's tokens and were compared with nothing outside the pipeline: the reference ships
 // no benchmark that runs here and no published number was found comparable.
-func evalAgainstBest(unitID string, br EvalBenchRun) (c EvalComparison, kind, text string, ok bool) {
+//
+// also: the rates of other runs of the same build in this verification (e2ePreviewRateOf), the
+// fastest of them and br's compared — 12/11 06:47:20 and 06:49:16 the integration unit's build of
+// 06:46:01 ran at 5.559 and then 5.426 tok/s, 8 tokens in 1.26 and 1.29 s, and the second alone was
+// compared with the kept 5.554: integration_below_best, by 0.3% past the 2%.
+func evalAgainstBest(unitID string, br EvalBenchRun, also ...float64) (c EvalComparison, kind, text string, ok bool) {
 	t, had := e2eAgreedTreeOf(unitID)
 	if !had || t.Rate <= 0 {
 		return c, "", "", false
@@ -47,6 +54,22 @@ func evalAgainstBest(unitID string, br EvalBenchRun) (c EvalComparison, kind, te
 	}
 	if port == nil || port.Value <= 0 {
 		return c, "", "", false
+	}
+	if len(also) > 0 {
+		runs := []string{fmt.Sprintf("%g", port.Value)}
+		p := *port
+		for _, v := range also {
+			runs = append(runs, fmt.Sprintf("%g", v))
+			if v > p.Value {
+				p.Value = v
+			}
+		}
+		port = &p
+		defer func() {
+			if text != "" {
+				text += fmt.Sprintf(gateEvalBelowBestRunsFmt, strings.Join(runs, ", "))
+			}
+		}()
 	}
 	at := t.At.Format("01/02 15:04:05")
 	other := Metric{Label: e2eMeasuredLabel, Value: t.Rate, Unit: port.Unit, Better: "higher"}

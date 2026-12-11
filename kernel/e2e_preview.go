@@ -119,6 +119,9 @@ func e2ePreview(ws, unitID string, res VerifyResult) string {
 	// what the run measured, kept for the rows of the unit's port map naming a kernel of the
 	// port's own (e2e_measured.go)
 	noteE2EMeasure(unitID, br, judged, time.Now())
+	if m, ok := e2eMeasureOf(unitID); judged && ok && m.TokensAgree && m.Rate > 0 {
+		noteE2EPreviewRate(unitID, ws, m.Rate, time.Now())
+	}
 	if !judged {
 		noteE2EUnjudged(unitID, e2eUnjudgedWhy(measured), time.Now())
 	}
@@ -159,4 +162,35 @@ func e2ePreviewTokens(br EvalBenchRun) (text string, judged bool) {
 		arch = "AutoModelForCausalLM"
 	}
 	return fmt.Sprintf(e2ePreviewTokensAgreeFmt, len(br.GeneratedIDs), arch), true
+}
+
+// a preview's run whose tokens agreed: its workspace, the build it ran on, its rate, when
+type e2ePreviewRate struct {
+	ws    string
+	build int
+	rate  float64
+	at    time.Time
+}
+
+var (
+	e2ePreviewRatesMu sync.Mutex
+	e2ePreviewRates   = map[string]e2ePreviewRate{}
+)
+
+func noteE2EPreviewRate(unitID, ws string, rate float64, at time.Time) {
+	e2ePreviewRatesMu.Lock()
+	defer e2ePreviewRatesMu.Unlock()
+	e2ePreviewRates[unitID] = e2ePreviewRate{ws: ws, build: unitBuildSeqOf(unitID), rate: rate, at: at}
+}
+
+// e2ePreviewRateOf: the rate of the unit's last preview run whose tokens agreed, when it ran in ws
+// on the build the evaluation's run runs on — the same tree's binary run once more.
+func e2ePreviewRateOf(unitID, ws string) (float64, time.Time, bool) {
+	e2ePreviewRatesMu.Lock()
+	defer e2ePreviewRatesMu.Unlock()
+	r, ok := e2ePreviewRates[unitID]
+	if !ok || r.ws != ws || r.build != unitBuildSeqOf(unitID) {
+		return 0, time.Time{}, false
+	}
+	return r.rate, r.at, true
 }

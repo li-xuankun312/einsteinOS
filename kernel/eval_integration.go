@@ -151,6 +151,9 @@ func evalBaseFor(repo, sha string, benches []EvalBench, stored *EvalRun) evalBas
 	return b
 }
 
+// %[1]s the repo, %[2]s the commit, %[3]g the rate, %[4]s when
+const evalSameBuildRunFmt = "eval: %[1]s %[2]s: the same build ran at %[3]g tok/s at %[4]s in this verification, its tokens the implementation's — the faster of the runs is compared with the unit's fastest"
+
 // what an earlier run's search of a commit left on the state branch, by "<repo>@<sha>", for
 // evalBaseFor to take instead of searching again
 var evalStoredSearches = map[string]*evalStoredSearch{}
@@ -314,7 +317,12 @@ func evalIntegration(pid int64, repo, sha, devRepo, unitID string, benches []Eva
 		}
 		// nothing else compared: the run against the unit's fastest run whose tokens agreed
 		if rec.Gate == "" && len(rec.Compared) == 0 {
-			if c, k, t, ok := evalAgainstBest(unitID, rec.E2E); ok {
+			var also []float64
+			if r, when, had := e2ePreviewRateOf(unitID, ws); had {
+				also = append(also, r)
+				log.Printf(evalSameBuildRunFmt, repo, shortSHA(sha), r, when.UTC().Format("15:04:05"))
+			}
+			if c, k, t, ok := evalAgainstBest(unitID, rec.E2E, also...); ok {
 				rec.Compared = append(rec.Compared, c)
 				rec.Gate, rec.GateText = k, t
 			}

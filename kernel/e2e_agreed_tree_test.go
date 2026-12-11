@@ -400,3 +400,36 @@ func TestTheBestBranchsPushIsThePlansTreeToContinueFrom(t *testing.T) {
 		t.Fatal("a push whose commit is unknown leaves the plan as it was")
 	}
 }
+
+// 12/11 06:47:20 and 06:49:16 the integration unit's build of 06:46:01 ran at 5.559 and 5.426 tok/s,
+// its tokens the implementation's both times, and the second alone was compared with the kept
+// 5.554: integration_below_best by 0.3% past the 2%. The same build's runs in the verification are
+// compared by the fastest, each rate told; a build slower in every run is still below.
+func TestTheSameBuildsRunsAreComparedByTheFastest(t *testing.T) {
+	e2eAgreedMu.Lock()
+	delete(e2eAgreedBy, "usame")
+	e2eAgreedMu.Unlock()
+	noteE2EAgreedTree("usame", map[string]string{"a": "h"}, time.Date(2026, 12, 11, 3, 9, 9, 0, time.UTC), 5.554081810803069)
+	run := func(r float64) EvalBenchRun {
+		return EvalBenchRun{Metrics: []Metric{{Label: e2eMeasuredLabel, Value: r, Unit: "tok/s", Better: "higher"}}}
+	}
+	if _, k, _, ok := evalAgainstBest("usame", run(5.426226368127206)); !ok || k != "integration_below_best" {
+		t.Fatalf("the evaluation's run alone: %q", k)
+	}
+	if _, k, _, ok := evalAgainstBest("usame", run(5.426226368127206), 5.559364757279941); !ok || k != "" {
+		t.Fatalf("the same build ran at 5.559 too: %q", k)
+	}
+	_, k, text, _ := evalAgainstBest("usame", run(5.30), 5.31)
+	if k != "integration_below_best" || !strings.Contains(text, "5.3, 5.31 tok/s") {
+		t.Fatalf("every run below: %q %q", k, text)
+	}
+	// a preview of another build, or of another workspace, is not this build's
+	noteE2EPreviewRate("usame", "/tmp/ws", 5.559, time.Now())
+	if _, _, ok := e2ePreviewRateOf("usame", "/tmp/other"); ok {
+		t.Fatal("another workspace's run")
+	}
+	noteUnitBuild("usame", ProcTrace{Cmdlines: []string{"bash build.sh"}})
+	if _, _, ok := e2ePreviewRateOf("usame", "/tmp/ws"); ok {
+		t.Fatal("a run of the build before the last")
+	}
+}
