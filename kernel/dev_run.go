@@ -868,6 +868,23 @@ func (r *devRun) runUnit(unit DevPlanNode, idx, total int) (stdout string, passe
 				return end, rep
 			})
 		}
+		// an attempt continuing from the unit's parked tree whose tokens agreed verifies that tree
+		// as it was parked before any conversation writes over it; passed, it is the attempt's, and
+		// no conversation is started (devPushWon)
+		if try == 1 && won == nil && unit.Integration {
+			if p, ok := e2eAgreedParkOf(unit.ID); ok && p.Branch == baseRef {
+				log.Printf(devParkedFirstLogFmt, r.repo, unit.ID, baseRef, shortSHA(p.SHA))
+				r.whileWaiting(func() { checkFrom(true) })
+				if won != nil {
+					UnregisterPreVerify(role)
+					registerMirrorVerify(unit.ID, nil)
+					registerPortCheck(unit.ID, nil)
+					registerPortSymbols(unit.ID, nil)
+					log.Printf(devParkedPassedLogFmt, r.repo, unit.ID, baseRef)
+					break
+				}
+			}
+		}
 		r.whileWaiting(func() { child, ferr = ForkWithTermination(prompt, ".", role, cond) })
 		if ferr != nil {
 			UnregisterPreVerify(role)
@@ -1431,6 +1448,12 @@ func devPushWon(cloneDir, devRepo, branch, baseRef, unitID, desc string, won *pr
 // %[1]s the unit, %[2]s what it is, %[3]s compile, %[4]s smoke, %[5]s the gate, %[6]s the kernels
 // launched, %[7]s when the tree was taken
 const devWonMsgFmt = "unit %[1]s: %[2]s [compile=%[3]s smoke=%[4]s gate=%[5]s kernels=%[6]s, verified by the kernel on the tree taken at %[7]s]"
+
+// %[1]s the repo, %[2]s the unit, %[3]s the branch, %[4]s its commit
+const devParkedFirstLogFmt = "dev_from_theorems: %[1]s unit %[2]s: the attempt continues from %[3]s (%[4]s), the unit's parked tree whose tokens agreed — verified as it was parked before a conversation is started. 12/11 07:33:57 an attempt continued from it and the unit's conversation wrote src/driver/generate_cli.cpp at 07:38:49, calling bf16_moe_expert_cache_enable, _stats and _release, defined nowhere; the first verification, of that tree, failed to compile at 07:46:51, and the parked tree was not verified as itself"
+
+// %[1]s the repo, %[2]s the unit, %[3]s the branch
+const devParkedPassedLogFmt = "dev_from_theorems: %[1]s unit %[2]s: %[3]s passed every gate as it was parked — it is the attempt's; no conversation is started"
 
 // %[1]s when the tree was taken, %[2]s its verification's fields, %[3]d files changed, %[4]d removed
 const devWonReportFmt = "[THE ATTEMPT'S TREE] the verification of the tree taken at %[1]s passed every gate (%[2]s); that tree — %[3]d file(s) changed, %[4]d removed — is what the kernel pushes when the attempt ends. What was written to the mirror since is not in it and is not verified.\n"
