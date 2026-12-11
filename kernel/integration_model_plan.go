@@ -919,7 +919,9 @@ func startIntegrationParts(unitID, parent string, parts []string, body string, f
 				if wrote := partWroteOthersBy(unitID, addr, part, partFilesOr(unitID, files)); len(wrote) > 0 {
 					log.Printf(partWroteOthersFmt, unitID, shortID(addr), part, len(wrote), strings.Join(wrote, "; "))
 				}
-				if why := conversationError(out); why != "" {
+				if why := conversationError(out); why != "" && partNotStartedAfterWon(unitID, addr, part) {
+					noteMirrorPartEnded(unitID, part)
+				} else if why != "" {
 					if strings.Contains(why, concurrentLimitCode) {
 						// the account's concurrency, not the part: started again once a place is free,
 						// its one retry kept (conv_room.go waits for the place), and first — it was
@@ -959,6 +961,10 @@ func startIntegrationParts(unitID, parent string, parts []string, body string, f
 				for len(queue) > 0 && len(running) < integrationPartsAtOnce() {
 					next := queue[0]
 					queue = queue[1:]
+					if partNotStartedAfterWon(unitID, "", next) {
+						noteMirrorPartEnded(unitID, next)
+						continue
+					}
 					if res, ok := start(next); ok {
 						running[res.Addr] = next
 						log.Printf(integrationPartsNextFmt, unitID, shortID(res.Addr), next, len(queue))
@@ -2009,3 +2015,48 @@ func partLineColon(l string) string {
 	}
 	return m[1] + ": " + strings.TrimSpace(l[len(m[1]):])
 }
+
+// unitWon: per unit, when its attempt's first tree that passed every gate was taken (dev_run.go)
+var (
+	unitWonMu sync.Mutex
+	unitWon   = map[string]time.Time{}
+)
+
+// noteUnitWon records that a tree of unitID's attempt, taken at, passed every gate.
+func noteUnitWon(unitID string, at time.Time) {
+	unitWonMu.Lock()
+	unitWon[unitID] = at
+	unitWonMu.Unlock()
+}
+
+// forgetUnitWon: a new attempt of unitID starts with no tree of its own passed.
+func forgetUnitWon(unitID string) {
+	unitWonMu.Lock()
+	delete(unitWon, unitID)
+	unitWonMu.Unlock()
+}
+
+// partNotStartedAfterWon: whether part is not started (again) because a tree of the attempt
+// passed every gate — what the attempt pushes is that tree, and nothing a part writes after it
+// is in it (devPushWon, 5967e1a5) — logging so when it is not. addr is the part's conversation
+// that ended, "" for a part still queued. 12/11 the integration unit's tree passed every gate at
+// 11:26:51; at 11:56:41 the build, gdn and moe parts and at 11:59:56 the driver part, ended for
+// their accounts' quota, were started again in other accounts, and the merge waited on them
+// until 12:00:16.
+func partNotStartedAfterWon(unitID, addr, part string) bool {
+	unitWonMu.Lock()
+	at, won := unitWon[unitID]
+	unitWonMu.Unlock()
+	if !won {
+		return false
+	}
+	what := "queued"
+	if addr != "" {
+		what = "ended, conversation " + shortID(addr)
+	}
+	log.Printf(partNotStartedAfterWonFmt, unitID, partName(part), what, at.UTC().Format("15:04:05"))
+	return true
+}
+
+// %[1]s unit, %[2]s the part, %[3]s how it stands, %[4]s when the tree that passed was taken
+const partNotStartedAfterWonFmt = "dev_from_theorems: integration unit %[1]s: part %[2]s (%[3]s) is not started again — the attempt's tree taken at %[4]s passed every gate, and it is what the attempt pushes"

@@ -594,6 +594,7 @@ func (r *devRun) runUnit(unit DevPlanNode, idx, total int) (stdout string, passe
 		defer UnregisterMirrorTip(mirror)
 	}
 
+	forgetUnitWon(unit.ID) // the attempt's parts start until a tree of this attempt passes
 	// a tree of the unit that passed every gate and was pushed before this run, its review not
 	// given: the unit is reviewed from it, with no planner, conversation or verification
 	resumed, hasResumed := plan.PassedPushedOf(unit.ID)
@@ -745,6 +746,7 @@ func (r *devRun) runUnit(unit DevPlanNode, idx, total int) (stdout string, passe
 				pre.held, pre.heldChanged, pre.heldRemoved = held, heldChanged, heldRemoved
 				if won == nil {
 					won = pre
+					noteUnitWon(unit.ID, startedAt) // no part is started after it (integration_model_plan.go)
 					log.Printf(devWonLogFmt, r.repo, unit.ID, startedAt.UTC().Format("15:04:05"), len(heldChanged), len(heldRemoved))
 					// pushed at once, and the plan records it: a run stopped before the attempt
 					// ends reviews the unit from it, not verifying the tree again
