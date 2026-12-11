@@ -106,6 +106,32 @@ func storedReference(dir, repo, sha string, benches []EvalBench) *EvalRun {
 	return &r.Reference
 }
 
+// storedSearch: the search for repositories to compare the reference at sha with, as an earlier
+// run of it made it, from that commit's record on the state branch — the repositories it took,
+// as they were run, and what the search did; nil when no record of sha holds a search that was
+// asked. The search's result was the process's own (evalBaseCache): 12/11 after the run's restart
+// of 02:54 the integration unit's evaluation searched again for 15m0s, all three named
+// repositories not taken for GitHub's API not answering, as the run before it had for the same
+// commit.
+func storedSearch(dir, repo, sha string) *evalStoredSearch {
+	b, err := os.ReadFile(filepath.Join(dir, evalRecordPath(sha)))
+	if err != nil {
+		return nil
+	}
+	var r EvalRecord
+	if json.Unmarshal(b, &r) != nil || r.Repo != repo || r.RefSHA != sha || r.Discover.Asked == 0 {
+		return nil
+	}
+	return &evalStoredSearch{external: r.External, discover: r.Discover, when: r.When}
+}
+
+// evalStoredSearch: a search an earlier run made, read back (storedSearch).
+type evalStoredSearch struct {
+	external []EvalRun
+	discover EvalDiscoverTrace
+	when     time.Time
+}
+
 // writeEvalRecord writes rec and puts its commit in the index (once, at the end).
 func writeEvalRecord(dir string, rec EvalRecord) error {
 	if err := os.MkdirAll(filepath.Join(dir, evalDir), 0o755); err != nil {

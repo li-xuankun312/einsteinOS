@@ -110,6 +110,23 @@ func evalBaseFor(repo, sha string, benches []EvalBench, stored *EvalRun) evalBas
 		}
 	}
 	b.clues = evalClues(repo, refBareDir(repo), sha)
+	if s := evalStoredSearchOf(key); s != nil {
+		// an earlier run's search of this commit, from its record on the state branch
+		log.Printf(evalSearchReusedFmt, repo, shortSHA(sha), s.when.UTC().Format("01/02 15:04"), len(s.discover.Named), len(s.external))
+		b.discover, b.external = s.discover, s.external
+		for _, e := range s.external {
+			if bare := evalBareDir(e.Repo); e.SHA != "" {
+				if _, err := os.Stat(bare); err == nil {
+					b.clues = append(b.clues, evalClues(e.Repo, bare, e.SHA)...)
+				}
+			}
+		}
+		b.docs = evalClueDocs(b.clues)
+		evalBaseMu.Lock()
+		evalBaseCache[key] = b
+		evalBaseMu.Unlock()
+		return b
+	}
 	start = time.Now()
 	log.Printf("eval: %s %s: searching for repositories to compare with", repo, shortSHA(sha))
 	taken, trace := evalDiscover(evalSearchFacts(measureEvalConditions(repo, sha)), []string{repo}, evalAcceptRepo)
@@ -134,6 +151,29 @@ func evalBaseFor(repo, sha string, benches []EvalBench, stored *EvalRun) evalBas
 	return b
 }
 
+// what an earlier run's search of a commit left on the state branch, by "<repo>@<sha>", for
+// evalBaseFor to take instead of searching again
+var evalStoredSearches = map[string]*evalStoredSearch{}
+
+func noteEvalStoredSearch(key string, s *evalStoredSearch) {
+	evalBaseMu.Lock()
+	defer evalBaseMu.Unlock()
+	if s == nil {
+		delete(evalStoredSearches, key)
+		return
+	}
+	evalStoredSearches[key] = s
+}
+
+func evalStoredSearchOf(key string) *evalStoredSearch {
+	evalBaseMu.Lock()
+	defer evalBaseMu.Unlock()
+	return evalStoredSearches[key]
+}
+
+// %[1]s the repo, %[2]s the commit, %[3]s when the search was made, %[4]d named, %[5]d taken
+const evalSearchReusedFmt = "eval: %[1]s %[2]s: the search of %[3]s, read from the commit's record on the state branch, is reused — %[4]d repositor(ies) named, %[5]d taken; not searched again"
+
 // evalIntegration is the evaluation dev_run registers for an integration unit.
 func evalIntegration(pid int64, repo, sha, devRepo, unitID string, benches []EvalBench, mask func(string) string) func(string, []EvalBench) (string, string) {
 	return func(ws string, shown []EvalBench) (string, string) {
@@ -154,6 +194,7 @@ func evalIntegration(pid int64, repo, sha, devRepo, unitID string, benches []Eva
 			// not built again (11/21 06:04:48-06:26:42 a build of 21m54s for 0 benchmarks,
 			// after a restart, of a commit whose reference an earlier run had built)
 			stored = storedReference(dir, repo, sha, benches)
+			noteEvalStoredSearch(repo+"@"+sha, storedSearch(dir, repo, sha))
 		} else {
 			log.Printf("eval: %s: the state branch could not be read (%v) — judged against the reference only", repo, err)
 		}
