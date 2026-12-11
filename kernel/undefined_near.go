@@ -48,7 +48,11 @@ func funcBaseName(sym string) string {
 // undefinedRefNear: for each function the link output says it found no definition of, the
 // definitions of a function of the same name the workspace's object files hold, with the object;
 // "" when nm is not here, no reference is undefined, or no object file was written.
-func undefinedRefNear(ws, out string) string {
+func undefinedRefNear(ws, out string) string { return undefinedRefNearFor(ws, "", out) }
+
+// undefinedRefNearFor: undefinedRefNear for the verification of unitID — each source file it
+// names is given with the units whose port maps write into it (wsPortFileOwners).
+func undefinedRefNearFor(ws, unitID, out string) string {
 	want := map[string][]string{} // base name -> the references not found
 	var names []string
 	for _, m := range undefinedRefRe.FindAllStringSubmatch(out, -1) {
@@ -74,7 +78,7 @@ func undefinedRefNear(ws, out string) string {
 	if defs == nil {
 		// the build writes its objects outside the workspace: 11/26 02:56:03 the link failed on
 		// baloon::rt::fail and nothing was given, build.sh writing to /tmp/baloon_integration_whole
-		return undefinedInSources(ws, names)
+		return undefinedInSourcesFor(ws, unitID, names)
 	}
 	var lb strings.Builder
 	n := 0
@@ -277,7 +281,9 @@ const (
 	// %[1]s the file, %[2]d the line, %[3]s the line
 	undefinedSourceLineFmt = "    %[1]s:%[2]d: %[3]s\n"
 	// %[1]s the name
-	undefinedSourceNoneFmt = "    no source of the workspace writes %[1]s outside a comment\n"
+	// %[1]s the units
+	undefinedSourceOwnersFmt = "      the port map of %[1]s writes into this file\n"
+	undefinedSourceNoneFmt   = "    no source of the workspace writes %[1]s outside a comment\n"
 )
 
 // undefinedInSources: where the workspace's sources write each name the link found no
@@ -285,6 +291,16 @@ const (
 // name. A declaration the compiler cannot use, such as an inline one with no body in the
 // translation unit, is a line like any other and is given as written.
 func undefinedInSources(ws string, names []string) string {
+	return undefinedInSourcesFor(ws, "", names)
+}
+
+// undefinedInSourcesFor: undefinedInSources, each file with the units whose port maps write into
+// it, unitID's own marked — 12/11 12:46:25 to 12:51:26 u4decb4e657, u5e0736f9b8, u649794726a and
+// u8d6745405d each failed to link on baloon::attn_kernels::native_flash_attn_step, called in
+// src/kernels/gpu/flash_short.cu and defined in src/native_flash_attn.cu, neither of them the
+// unit's, and each conversation was given the lines with no word of whose they were.
+func undefinedInSourcesFor(ws, unitID string, names []string) string {
+	owners := wsPortFileOwners(ws)
 	var b strings.Builder
 	for i, name := range names {
 		if i == undefinedNearMax {
@@ -305,6 +321,9 @@ func undefinedInSources(ws string, names []string) string {
 				break
 			}
 			b.WriteString(fmt.Sprintf(undefinedSourceLineFmt, d.file, d.n, truncStr(d.text, 160)))
+			if us := owners[d.file]; len(us) > 0 {
+				b.WriteString(fmt.Sprintf(undefinedSourceOwnersFmt, ownersText(us, unitID)))
+			}
 			if len(d.under) > 0 {
 				b.WriteString(fmt.Sprintf(undeclaredUnderFmt, strings.Join(d.under, ", then ")))
 			}
@@ -314,4 +333,52 @@ func undefinedInSources(ws string, names []string) string {
 		return ""
 	}
 	return fmt.Sprintf(undefinedSourceFmt, b.String())
+}
+
+// wsPortFileOwners: for each file of the workspace a port map writes into (its column 3), the
+// units whose port maps .einsteinOS/port/<unit>.tsv do, sorted.
+func wsPortFileOwners(ws string) map[string][]string {
+	out := map[string][]string{}
+	ents, _ := os.ReadDir(filepath.Join(ws, ".einsteinOS", "port"))
+	for _, e := range ents {
+		name := e.Name()
+		if e.IsDir() || !strings.HasSuffix(name, ".tsv") {
+			continue
+		}
+		unit := strings.TrimSuffix(name, ".tsv")
+		b, err := os.ReadFile(filepath.Join(ws, ".einsteinOS", "port", name))
+		if err != nil {
+			continue
+		}
+		seen := map[string]bool{}
+		for _, line := range strings.Split(string(b), "\n") {
+			cols := strings.Split(line, "\t")
+			if len(cols) < 3 {
+				continue
+			}
+			f := strings.TrimSpace(cols[2])
+			if f == "" || seen[f] {
+				continue
+			}
+			seen[f] = true
+			out[f] = append(out[f], unit)
+		}
+	}
+	for f := range out {
+		sort.Strings(out[f])
+	}
+	return out
+}
+
+// ownersText: the units, unitID's own marked.
+func ownersText(units []string, unitID string) string {
+	var parts []string
+	for _, u := range units {
+		if u == unitID {
+			parts = append(parts, u+" (the unit verified)")
+		} else {
+			parts = append(parts, u)
+		}
+	}
+	return strings.Join(parts, ", ")
 }
