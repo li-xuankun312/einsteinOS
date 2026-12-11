@@ -569,6 +569,15 @@ func (r *devRun) runUnit(unit DevPlanNode, idx, total int) (stdout string, passe
 		return "", false, true
 	}
 	mirror := devUnitMirrorDir(r.devRepo, unit.ID)
+	// parts of the unit's last attempt still writing its mirror would write into this one's
+	if n := partsRunning(unit.ID); n > 0 {
+		log.Printf(partsOfLastAttemptWaitFmt, r.repo, unit.ID, n)
+		ended := true
+		r.whileWaiting(func() { ended = waitPartsEnded(unit.ID, partsOfLastAttemptMax, 10*time.Second) })
+		if !ended {
+			log.Printf(partsOfLastAttemptStillFmt, r.repo, unit.ID, partsRunning(unit.ID), partsOfLastAttemptMax)
+		}
+	}
 	base, err := primeMirror(cloneDir, mirror)
 	if err != nil {
 		log.Printf("dev_run: %s %v", r.repo, err)
