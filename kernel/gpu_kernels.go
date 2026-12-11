@@ -8,13 +8,16 @@ package kernel
 // __global__ function; this is what the unit's CUDA files are measured for.
 
 import (
+	"context"
 	"io/fs"
 	"os"
+	"os/exec"
 	"path"
 	"path/filepath"
 	"regexp"
 	"sort"
 	"strings"
+	"time"
 )
 
 var (
@@ -30,6 +33,59 @@ var (
 // sorted and without duplicates. Comments are ignored: a comment that mentions __global__
 // is not a kernel.
 func kernelNamesIn(src string) []string {
+	names := kernelNamesInText(src)
+	// a kernel whose __global__ the file's own macros paste together is a kernel the file
+	// defines: 12/11 src/prefill/kernels.cu defined expert_gu_bf16_kernel and
+	// expert_down_bf16_kernel under PKEXP_G, PKEXP_G_PASTE(__global, __), "so the gate text scan
+	// does not find a literal __global__ on these definitions", and the integration unit's review
+	// answered FAIL at 10:15:18 for it
+	if strings.Contains(src, "##") {
+		if expanded, ok := kernelMacroExpand(src); ok {
+			names = mergeSorted(names, kernelNamesInText(expanded))
+		}
+	}
+	return names
+}
+
+func mergeSorted(a, b []string) []string {
+	seen := map[string]bool{}
+	var out []string
+	for _, l := range [][]string{a, b} {
+		for _, x := range l {
+			if !seen[x] {
+				seen[x] = true
+				out = append(out, x)
+			}
+		}
+	}
+	sort.Strings(out)
+	return out
+}
+
+// kernelMacroExpand: src with the macros it defines itself expanded by the C preprocessor, its
+// #include lines left out (what they define is not read); a variable for tests.
+var kernelMacroExpand = func(src string) (string, bool) {
+	var b strings.Builder
+	for _, l := range strings.Split(src, "\n") {
+		if t := strings.TrimSpace(l); strings.HasPrefix(t, "#include") || strings.HasPrefix(t, "#pragma") {
+			b.WriteString("\n")
+			continue
+		}
+		b.WriteString(l + "\n")
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, "cpp", "-P", "-w", "-nostdinc", "-x", "c++", "-")
+	cmd.Stdin = strings.NewReader(b.String())
+	out, err := cmd.Output()
+	if err != nil || len(out) == 0 {
+		return "", false
+	}
+	return string(out), true
+}
+
+// kernelNamesInText: the __global__ functions the text itself spells out.
+func kernelNamesInText(src string) []string {
 	src = blockCommentRe.ReplaceAllString(src, " ")
 	src = lineCommentRe.ReplaceAllString(src, " ")
 	src = launchBoundsRe.ReplaceAllString(src, " ")
