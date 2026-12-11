@@ -607,6 +607,9 @@ func (r *devRun) runUnit(unit DevPlanNode, idx, total int) (stdout string, passe
 	cond := devUnitCondition()
 	var child int64
 	var pre *preVerifyResult // the last verification run at a done line (dev_preverify.go)
+	// won: the attempt's first verification that passed every gate — its tree, as it was taken,
+	// is what the kernel pushes when the attempt ends (devPushWon)
+	var won *preVerifyResult
 	var convID string
 	var status map[string]string
 	for try := 1; try <= 5; try++ {
@@ -645,11 +648,9 @@ func (r *devRun) runUnit(unit DevPlanNode, idx, total int) (stdout string, passe
 			mapThen, _ := os.ReadFile(filepath.Join(mirror, PortMapPath(unit.ID)))
 			tree := verifiedTreeOf(mirror, base)
 			// the files this verification builds, as they are now: pushed to the unit's best
-			// branch if its run's tokens agree (e2e_agreed_tree.go)
-			held, heldChanged, heldRemoved := "", []string(nil), []string(nil)
-			if unit.Integration {
-				held, heldChanged, heldRemoved = keepVerifiedDelta(mirror, tree.files)
-			}
+			// branch if its run's tokens agree (e2e_agreed_tree.go), and, if it passes, what the
+			// attempt pushes (devPushWon)
+			held, heldChanged, heldRemoved := keepVerifiedDelta(mirror, tree.files)
 			o := devVerifyOnly(cloneDir, mirror, r.branch, baseRef, unit.ID, r.gpuUsable(), base, r.shown(unit))
 			noteMirrorVerifyGates(unit.ID, o.Result.Gates)
 			noteMirrorTold(unit.ID, time.Now(), time.Since(startedAt))
@@ -687,7 +688,7 @@ func (r *devRun) runUnit(unit DevPlanNode, idx, total int) (stdout string, passe
 					}
 				}
 			}
-			if held != "" {
+			if held != "" && !passed {
 				os.RemoveAll(held)
 			}
 			rateNow := 0.0
@@ -703,6 +704,15 @@ func (r *devRun) runUnit(unit DevPlanNode, idx, total int) (stdout string, passe
 			onMap := gatesPassedOnMap(judged, o, filesNow, string(mapThen), PortMapPath(unit.ID))
 			runs := gateRunsFrom(judged, o, startedAt)
 			pre = &preVerifyResult{ok: passed, digest: tree.digest, out: o, portMap: string(mapThen), at: startedAt, judged: judged, files: filesNow, gateRuns: runs}
+			if passed && held != "" {
+				pre.held, pre.heldChanged, pre.heldRemoved = held, heldChanged, heldRemoved
+				if won == nil {
+					won = pre
+					log.Printf(devWonLogFmt, r.repo, unit.ID, startedAt.UTC().Format("15:04:05"), len(heldChanged), len(heldRemoved))
+				} else {
+					os.RemoveAll(held)
+				}
+			}
 			still := gatesStillFailing(runs)
 			if still != "" {
 				log.Printf("dev_preverify: %s unit %s: %s", r.repo, unit.ID, strings.ReplaceAll(strings.TrimSpace(still), "\n", "; "))
@@ -952,8 +962,13 @@ func (r *devRun) runUnit(unit DevPlanNode, idx, total int) (stdout string, passe
 
 	// ---- the kernel's verdict, on the real machine -------------------------------------------------
 	var out UnitVerifyOutcome
+	if won != nil {
+		defer os.RemoveAll(won.held)
+	}
 	for try := 1; try <= 3; try++ {
-		if out.Verified {
+		if won != nil {
+			out = devPushWon(cloneDir, r.devRepo, r.branch, baseRef, unit.ID, nodeDesc(unit), won)
+		} else if out.Verified {
 			out = devRetryPush(cloneDir, mirror, r.devRepo, r.branch, baseRef, unit.ID, out)
 		} else {
 			if changed, removed, _ := treeDelta(mirror, base); try == 1 && pre.endedOn(deltaDigest(mirror, changed, removed)) {
@@ -1390,6 +1405,28 @@ func reviewKernelFacts(st map[string]string, out UnitVerifyOutcome, m e2eMeasure
 		st["end_to_end"] = fmt.Sprintf(reviewE2EFmt, m.Generated, m.TokensAgree, m.Rate)
 	}
 }
+
+// devPushWon pushes the tree the attempt's first verification that passed every gate took, from
+// where it kept it (held), not the mirror: a change of the mirror after it is not in the
+// attempt's commit. 12/11 03:09:09 the integration unit's tree was taken, and 03:54:03 it passed
+// every gate and its evaluation at 5.55 tok/s; its parts had written 9 files of the mirror while it
+// was verified, the mirror was verified again (cb9cc9a0), the tree the conversation would end on
+// was no longer that one (426254d1), and 04:08:01 the newer tree's tokens were not the
+// implementation's — the tree that had passed, parked on <wip>-best, was not the commit.
+func devPushWon(cloneDir, devRepo, branch, baseRef, unitID, desc string, won *preVerifyResult) UnitVerifyOutcome {
+	out := won.out
+	out.Changed, out.Removed = won.heldChanged, won.heldRemoved
+	out.msg = fmt.Sprintf(devWonMsgFmt, unitID, truncStr(desc, 120), out.Result.Compile, out.Result.Smoke, gateOf(out.Result), out.Result.Test.LaunchCount(), won.at.UTC().Format("2006-01-02 15:04:05"))
+	out.Pushed, out.Err = devPushVerdict(cloneDir, won.held, devRepo, branch, baseRef, unitID, out.Changed, out.Removed, out.msg, true)
+	return out
+}
+
+// %[1]s the unit, %[2]s what it is, %[3]s compile, %[4]s smoke, %[5]s the gate, %[6]s the kernels
+// launched, %[7]s when the tree was taken
+const devWonMsgFmt = "unit %[1]s: %[2]s [compile=%[3]s smoke=%[4]s gate=%[5]s kernels=%[6]s, verified by the kernel on the tree taken at %[7]s]"
+
+// %[1]s the repo, %[2]s the unit, %[3]s when the tree was taken, %[4]d files changed, %[5]d removed
+const devWonLogFmt = "dev_verify: %[1]s unit %[2]s: the verification of the tree taken at %[3]s passed every gate — that tree (%[4]d file(s) changed, %[5]d removed) is what the attempt pushes when it ends"
 
 // reopenReasonFmt: a reopened unit's failure — what the reviewer said (%[1]s) and which unit
 // it was reviewing (%[2]s).

@@ -41,6 +41,10 @@ type preVerifyResult struct {
 	// files: each file of the unit's delta as the verification ended, with the hash of its
 	// content ("" for a file the delta removes) — deltaFiles
 	files map[string]string
+	// held, heldChanged, heldRemoved: the delta's files as this verification took them
+	// (keepVerifiedDelta), kept when it passed — the tree the attempt pushes (devPushWon)
+	held                     string
+	heldChanged, heldRemoved []string
 }
 
 // gateRun: how many judged verifications in a row a gate failed at, from when.
