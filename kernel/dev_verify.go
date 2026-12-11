@@ -519,6 +519,7 @@ func runUnitVerifyAlone(ws, unitID, gpuUsable string, req UnitRequirements, chan
 			res.Build, res.BuildExit, res.BuildOut, res.NoToolchain, res.BuildReused = m.Trace, m.Exit, m.Out, m.NoTool, true
 			if m.Exit != 0 {
 				res.Compile, res.Smoke = "fail", "skipped"
+				linkGate(&res, ws, unitID, changed, m.Out)
 				return finish()
 			}
 			res.BuiltNothing = builtNothing(m, build)
@@ -549,6 +550,7 @@ func runUnitVerifyAlone(ws, unitID, gpuUsable string, req UnitRequirements, chan
 		if errs != "" && !strings.Contains(res.BuildOut, errs) {
 			res.BuildOut = fmt.Sprintf(compileErrorsFmt, strings.Count(errs, "\n"), errs) + res.BuildOut
 		}
+		linkGate(&res, ws, unitID, changed, out)
 	}
 	if err != nil {
 		res.Compile, res.BuildOut = "fail", "could not run build.sh: "+err.Error()

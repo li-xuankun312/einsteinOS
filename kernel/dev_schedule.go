@@ -250,7 +250,10 @@ func (r *devRun) afterUnit(res unitResult) (error, bool) {
 	// no GPU toolchain on this machine: no retry or split can build a GPU unit here
 	if lf := plan.LastFailure[unit.ID]; !passed && !requeue && gateOutsideUnit(lf.Kind) {
 		stopFmt := devStopMachineFmt
-		if !gateIsMachine(lf.Kind) {
+		switch {
+		case lf.Kind == GateLinkOutsideUnit:
+			stopFmt = devStopLinkOutsideFmt
+		case !gateIsMachine(lf.Kind):
 			stopFmt = devStopNothingComparedFmt
 		}
 		msg := fmt.Sprintf(stopFmt, unit.ID, nodeDesc(unit), lf.Text, lf.BaseRef)

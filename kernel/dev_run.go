@@ -1803,6 +1803,7 @@ func nextUnitIndex(plan *DevPlan, leaves []DevPlanNode) int {
 // gate's text, %[4]s where its code is kept
 const (
 	devStopMachineFmt         = "unit %[1]s (%[2]s): %[3]s. this is a fact about the machine, not the unit; the code is kept on %[4]s; fix the machine to continue"
+	devStopLinkOutsideFmt     = "unit %[1]s (%[2]s): %[3]s. the functions are written in files the unit's changes do not touch and the same link failed other units of the run: this is a fact about the tree the units were given, not the unit; the code is kept on %[4]s; fix the tree's link to continue"
 	devStopNothingComparedFmt = "unit %[1]s (%[2]s): %[3]s. what the integration is compared with is not the unit's code; the code is kept on %[4]s; give the evaluation something outside the pipeline to compare with to continue"
 )
 
