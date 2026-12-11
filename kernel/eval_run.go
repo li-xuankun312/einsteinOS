@@ -51,6 +51,9 @@ type EvalBenchRun struct {
 	// RunnerAllUnits: the planner answered which units the model uses, so the runner launches
 	// a kernel of every one of them itself (e2eRunner); RunnerGroups: per tensor group its op
 	// lines name, the kernels named for it — the runner launches at least one of each group's
+	// RunnerKernels: the kernels the runner — the process whose generated tokens are the
+	// run's (e2eRunner) — launched itself, of every kernel the run's processes launched (Kernels)
+	RunnerKernels  []string            `json:"runner_kernels,omitempty"`
 	RunnerAllUnits bool                `json:"runner_all_units,omitempty"`
 	RunnerGroups   map[string][]string `json:"runner_groups,omitempty"`
 	// Loaders: the processes that opened or mapped weight files, each with whether it is the

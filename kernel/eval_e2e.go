@@ -95,6 +95,9 @@ func evalRunE2E(ws, unitID string) EvalBenchRun {
 		br.RunnerAllUnits = true
 		br.RunnerGroups = a.opGroups(perUnit)
 	}
+	if r, ok := e2eRunner(br, perUnit); ok && br.TokensBy != nil {
+		br.RunnerKernels = r.PortKernels
+	}
 	// the token ids are the runner's: what another process printed is not the port's output
 	br.PromptIDs, br.GeneratedIDs = e2eRunnerTokens(br, perUnit)
 	br.PortLogits = e2eRunnerLogits(br, perUnit)

@@ -57,7 +57,16 @@ var (
 // otherwise only the kernels are kept.
 func noteE2EMeasure(unitID string, br EvalBenchRun, judged bool, at time.Time) {
 	m := e2eMeasure{At: at, Kernels: map[string]bool{}, Generated: len(br.GeneratedIDs), Modules: map[string]e2eModule{}, Pos: -1, Rate: e2eRateOf(br)}
-	for _, k := range br.Kernels {
+	// the kernels the runner launched, whose tokens are judged — not another process of the
+	// run's: 12/11 the integration unit's e2e.sh ran build/pfexp_smoke, build/e2e_all_check and
+	// three more after generate_cli, each "|| true", "so the kernel tracker counts", launching
+	// ported kernels on zero-filled 4x4 inputs, and its review answered FAIL at 10:15:18 for the
+	// kernel gates being met by them
+	kernels := br.Kernels
+	if br.TokensBy != nil {
+		kernels = br.RunnerKernels
+	}
+	for _, k := range kernels {
 		m.Kernels[symbolBase(k)] = true
 	}
 	if !judged {
