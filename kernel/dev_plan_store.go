@@ -622,7 +622,9 @@ type DevPassedPush struct {
 	Pushed string `json:"pushed"`
 	// SHA: the commit the push put the tree in. 12/11 1de153fd recorded the branch alone, and a
 	// run started after the branch was set back would have reviewed a tree no longer on it
-	SHA     string            `json:"sha,omitempty"`
+	SHA string `json:"sha,omitempty"`
+	// Kernel: the kernel's build that measured the gates (kernelBuild)
+	Kernel  string            `json:"kernel,omitempty"`
 	At      time.Time         `json:"at"`
 	Status  map[string]string `json:"status,omitempty"`
 	Changed []string          `json:"changed,omitempty"`

@@ -633,6 +633,13 @@ func (r *devRun) runUnit(unit DevPlanNode, idx, total int) (stdout string, passe
 		for k, v := range resumed.Status {
 			wonOut.Status[k] = v
 		}
+		// gates a restart brought are not measured on a tree verified before it
+		if facts, text := passedPushReviewFacts(resumed, kernelBuild()); text != "" {
+			for k, v := range facts {
+				wonOut.Status[k] = v
+			}
+			log.Printf("dev_from_theorems: %s unit %s: %s", r.repo, unit.ID, text)
+		}
 		won, wonPushed = &preVerifyResult{ok: true, out: wonOut, at: resumed.At}, true
 		log.Printf(devPassedPushedResumeFmt, r.repo, unit.ID, resumed.At.UTC().Format("01/02 15:04:05"), resumed.Pushed)
 	}
@@ -746,7 +753,7 @@ func (r *devRun) runUnit(unit DevPlanNode, idx, total int) (stdout string, passe
 					// ends reviews the unit from it, not verifying the tree again
 					if o := devPushWon(cloneDir, r.devRepo, r.branch, baseRef, unit.ID, nodeDesc(unit), won); o.Err == nil {
 						wonOut, wonPushed = o, true
-						plan.NotePassedPushed(unit.ID, DevPassedPush{Pushed: o.Pushed, SHA: wonPushSHA(r.devRepo, r.branch, baseRef), At: startedAt, Status: o.Status, Changed: o.Changed, Removed: o.Removed})
+						plan.NotePassedPushed(unit.ID, DevPassedPush{Pushed: o.Pushed, SHA: wonPushSHA(r.devRepo, r.branch, baseRef), Kernel: kernelBuild(), At: startedAt, Status: o.Status, Changed: o.Changed, Removed: o.Removed})
 						devPlanSave(r.repo, r.devRepo, r.branch, plan, fmt.Sprintf("plan: %s passed every gate, pushed into %s at once", unit.ID, r.branch))
 						log.Printf(devWonPushedLogFmt, r.repo, unit.ID, o.Pushed)
 					} else {

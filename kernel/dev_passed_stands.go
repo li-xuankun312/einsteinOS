@@ -1,8 +1,14 @@
 package kernel
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"fmt"
+	"io"
+	"os"
 	"os/exec"
+	"runtime/debug"
+	"sync"
 )
 
 // wonPushSHA: the commit devPushWon put the attempt's tree in — the commit onto baseRef when
@@ -48,4 +54,61 @@ const (
 	passedPushNoBranchFmt = "%[1]s was not found"
 	// %[1]s the commit recorded, %[2]s the branch, %[3]s its tip
 	passedPushNotAncestorFmt = "its commit %[1]s is not in %[2]s, whose tip is %[3]s"
+)
+
+// kernelBuild: what tells this kernel's build from another's — the commit it was built from,
+// when the build recorded one (go build), else the digest of its executable (go run records
+// none). A restart is how a new gate reaches the run (12/11 30346539, 4e0a81ca).
+func kernelBuild() string {
+	kernelBuildOnce.Do(func() {
+		if bi, ok := debug.ReadBuildInfo(); ok {
+			for _, s := range bi.Settings {
+				if s.Key == "vcs.revision" && s.Value != "" {
+					kernelBuildID = "commit " + shortSHA(s.Value)
+					return
+				}
+			}
+		}
+		exe, err := os.Executable()
+		if err != nil {
+			return
+		}
+		f, err := os.Open(exe)
+		if err != nil {
+			return
+		}
+		defer f.Close()
+		h := sha256.New()
+		if _, err := io.Copy(h, f); err == nil {
+			kernelBuildID = "executable " + hex.EncodeToString(h.Sum(nil))[:12]
+		}
+	})
+	return kernelBuildID
+}
+
+var (
+	kernelBuildOnce sync.Once
+	kernelBuildID   string
+)
+
+// passedPushReviewFacts: what the review of a unit resumed from its record is given of the
+// verification behind it — that a kernel of another build measured its gates, when it did, so
+// the verdict is read as given on that build's gates, not this one's. Returns the status entries
+// and the log line's text, "" when the build is this one.
+func passedPushReviewFacts(d DevPassedPush, now string) (map[string]string, string) {
+	if d.Kernel == now {
+		return nil, ""
+	}
+	then := d.Kernel
+	if then == "" {
+		then = passedPushKernelUnrecorded
+	}
+	text := fmt.Sprintf(passedPushOtherKernelFmt, d.At.UTC().Format("01/02 15:04:05"), then, now)
+	return map[string]string{"gates_measured_by": text}, text
+}
+
+const (
+	// %[1]s when its tree was taken, %[2]s the build that measured it, %[3]s this one
+	passedPushOtherKernelFmt   = "the gates of the tree taken at %[1]s were measured by the kernel's build %[2]s; this review is run by %[3]s, and a gate this build has that that one did not was not measured on the tree"
+	passedPushKernelUnrecorded = "not recorded"
 )
