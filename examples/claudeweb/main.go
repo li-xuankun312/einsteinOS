@@ -48,6 +48,7 @@ func main() {
 	// program mid-push or mid-verification left that subprocess (and whatever it
 	// spawned) running in the background indefinitely. Catch the signal here and
 	// kill them ourselves before exiting.
+	keepOnHangup()
 	sigCh := make(chan os.Signal, 1)
 	signal.Notify(sigCh, terminationSignals()...)
 	go func() {
