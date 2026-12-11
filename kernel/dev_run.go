@@ -629,10 +629,7 @@ func (r *devRun) runUnit(unit DevPlanNode, idx, total int) (stdout string, passe
 	var wonOut UnitVerifyOutcome
 	wonPushed := false
 	if hasResumed {
-		wonOut = UnitVerifyOutcome{Verified: true, Pushed: resumed.Pushed, Status: map[string]string{}, Changed: resumed.Changed, Removed: resumed.Removed, Result: VerifyResult{Compile: "pass", Smoke: "pass"}}
-		for k, v := range resumed.Status {
-			wonOut.Status[k] = v
-		}
+		wonOut = wonOutcomeFromRecord(resumed)
 		// gates a restart brought are not measured on a tree verified before it
 		if facts, text := passedPushReviewFacts(resumed, kernelBuild()); text != "" {
 			for k, v := range facts {
@@ -1037,10 +1034,10 @@ func (r *devRun) runUnit(unit DevPlanNode, idx, total int) (stdout string, passe
 		defer os.RemoveAll(won.held)
 	}
 	for try := 1; try <= 3; try++ {
-		if won != nil && wonPushed {
-			out = wonOut
-		} else if won != nil {
-			out = devPushWon(cloneDir, r.devRepo, r.branch, baseRef, unit.ID, nodeDesc(unit), won)
+		if won != nil {
+			out = wonVerdict(wonPushed, wonOut, func() UnitVerifyOutcome {
+				return devPushWon(cloneDir, r.devRepo, r.branch, baseRef, unit.ID, nodeDesc(unit), won)
+			})
 		} else if out.Verified {
 			out = devRetryPush(cloneDir, mirror, r.devRepo, r.branch, baseRef, unit.ID, out)
 		} else {

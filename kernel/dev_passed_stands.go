@@ -127,3 +127,23 @@ func passedPushStatus(st map[string]string, conv string) map[string]string {
 	}
 	return out
 }
+
+// wonOutcomeFromRecord: the outcome a unit resumed from its record of a pushed tree is reviewed
+// with — verified, passed, pushed where the record says, with the record's status and files —
+// in place of a verification run again.
+func wonOutcomeFromRecord(d DevPassedPush) UnitVerifyOutcome {
+	out := UnitVerifyOutcome{Verified: true, Pushed: d.Pushed, Status: map[string]string{}, Changed: d.Changed, Removed: d.Removed, Result: VerifyResult{Compile: "pass", Smoke: "pass"}}
+	for k, v := range d.Status {
+		out.Status[k] = v
+	}
+	return out
+}
+
+// wonVerdict: the outcome of an attempt one of whose trees passed every gate — the push made
+// when it passed, or, that push not made, the push made now (push).
+func wonVerdict(pushed bool, pushedOut UnitVerifyOutcome, push func() UnitVerifyOutcome) UnitVerifyOutcome {
+	if pushed {
+		return pushedOut
+	}
+	return push()
+}
