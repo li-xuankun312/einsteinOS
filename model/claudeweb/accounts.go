@@ -581,11 +581,76 @@ func (c *Client) readConversation(convID, query, what string) ([]byte, error) {
 		lastErr = fmt.Errorf(convNotJSONFmt, what, convID[:min(8, len(convID))], w.org, resp.StatusCode, resp.Header.Get("Content-Type"), start)
 		log.Printf("claudeweb: %v", lastErr)
 	}
+	if bound && len(accs) == 1 {
+		if body, ok := c.readMovedFrom(convID, query, accs[0].org); ok {
+			return body, nil
+		}
+	}
 	if lastErr == nil {
 		lastErr = fmt.Errorf("%s %s: no account to read it with", what, convID)
 	}
 	return nil, lastErr
 }
+
+// readMovedFrom reads convID, moved before it was made from the account its first send was
+// refused in for its quota (noteMoved) to its account `to`, which answered its read with a page:
+// from the account it left, where that first send had made it. Read there, the conversation goes
+// back to it (movedBack), and the pages `to` answered are not counted against `to`. movedBack
+// went with an answer "could not be created" only: 12/11 02:59:19 2e4d1343 answered the first
+// sends of 0e31d68a, 9bd9131d and ddfced7d with its opus quota spent, "已使用17，预占中3" — the
+// three held there — and they were started again in 36fe9383, whose streams ended with nothing
+// and whose every read answered a page from 02:59:20, the account then near being counted as one
+// that cannot receive replies.
+func (c *Client) readMovedFrom(convID, query, to string) ([]byte, bool) {
+	c.pageMu.Lock()
+	mv, had := c.moved[convID]
+	c.pageMu.Unlock()
+	if !had || mv.Org == "" || mv.Org == to {
+		return nil, false
+	}
+	c.acc.mu.Lock()
+	var w webAccount
+	pw := c.acc.byOrg(mv.Org)
+	if pw != nil {
+		w = *pw
+	}
+	c.acc.mu.Unlock()
+	if pw == nil {
+		return nil, false
+	}
+	base := w.base
+	if base == "" {
+		base = c.baseURL
+	}
+	req, err := http.NewRequest("GET", fmt.Sprintf("%s/api/organizations/%s/chat_conversations/%s?%s", base, w.org, convID, query), nil)
+	if err != nil {
+		return nil, false
+	}
+	req.Header.Set("Cookie", w.cookie)
+	req.Header.Set("Content-Type", "application/json")
+	resp, err := c.httpClient.Do(req)
+	if err != nil {
+		return nil, false
+	}
+	body, _ := io.ReadAll(resp.Body)
+	resp.Body.Close()
+	t := bytes.TrimSpace(body)
+	if resp.StatusCode != 200 || len(t) == 0 || (t[0] != '{' && t[0] != '[') {
+		return nil, false
+	}
+	c.notePage(to, false)
+	if from, m, ok := c.movedBack(convID); ok {
+		log.Printf(convReadMovedBackFmt, convID[:min(8, len(convID))], to, from, m)
+	} else {
+		c.acc.bind(convID, mv.Org)
+		log.Printf(convReadMovedBackFmt, convID[:min(8, len(convID))], to, mv.Org, "")
+	}
+	return body, true
+}
+
+// %[1]s the conversation, %[2]s the account it had moved to, %[3]s the account it is read from,
+// %[4]s the model it goes on with there ("" — none of that account's has quota yet)
+const convReadMovedBackFmt = "claudeweb: conversation %[1]s: account %[2]s answers its reads with a page — it is read from account %[3]s, where its first send made it, and goes back to it with model %[4]q"
 
 // %[1]s the conversation, %[2]s the account it is started in, %[3]s its model ("" — the request's)
 const newConvAccountFmt = "claudeweb: conversation %[1]s is started in account %[2]s with model %[3]q"
