@@ -710,7 +710,12 @@ func runUnitTestStage(ws, unitID, gpuUsable string, req UnitRequirements, change
 				own = gi.PortKernels
 			}
 			files := kernelFiles(ws, unitID, own, gi.Kernels, launchedNames(res.Test.Launches))
-			unchecked, inconclusive := resultUnchecked(ws, build, test, env, files, buildTimeout, testTimeout)
+			// what it takes is logged: 12/12 p67ab651d04's test.sh ended at 16:56:03 and its
+			// verdict came at 17:31:30, u4decb4e657's at 10:34:54 and 11:25:06, nothing between
+			unchecked, inconclusive, mt := resultUncheckedTimed(ws, build, test, env, files, buildTimeout, testTimeout)
+			if mt.copies > 0 {
+				log.Printf(mutationTimesFmt, unitID, test, mt.copies, mt.parallel, mt.build.Round(time.Second), mt.test.Round(time.Second))
+			}
 			if len(inconclusive) > 0 {
 				log.Printf("dev_verify: unit %s: whether its test checks %s could not be measured", unitID, strings.Join(inconclusive, ", "))
 			}

@@ -120,6 +120,19 @@ func kernelFiles(ws, unitID string, own map[string]bool, perFile map[string][]st
 // were built and tested in turn, each build.sh about 6.5 minutes: every verification that
 // reached this gate took 1h0m28s, four of them that day; uaa158d17c5's two took 26m.
 func resultUnchecked(ws, build, test, env string, files map[string][]string, buildTimeout, testTimeout time.Duration) (unchecked, inconclusive []string) {
+	unchecked, inconclusive, _ = resultUncheckedTimed(ws, build, test, env, files, buildTimeout, testTimeout)
+	return unchecked, inconclusive
+}
+
+// mutationTimes: what the check of a unit's kernels took — the copies, how many were built at
+// once, the time their builds took and the time their tests took.
+type mutationTimes struct {
+	copies, parallel int
+	build, test      time.Duration
+}
+
+// resultUncheckedTimed is resultUnchecked with what it took.
+func resultUncheckedTimed(ws, build, test, env string, files map[string][]string, buildTimeout, testTimeout time.Duration) (unchecked, inconclusive []string, mt mutationTimes) {
 	names := make([]string, 0, len(files))
 	for k := range files {
 		names = append(names, k)
@@ -175,8 +188,10 @@ func resultUnchecked(ws, build, test, env string, files map[string][]string, bui
 		}
 	}
 	// build them at the same time
+	bstart := time.Now()
+	mt.copies, mt.parallel = len(names), mutationBuildParallel(len(names))
 	var wg sync.WaitGroup
-	slots := make(chan struct{}, mutationBuildParallel(len(names)))
+	slots := make(chan struct{}, mt.parallel)
 	failed := make([]bool, len(names))
 	for i := range muts {
 		if muts[i].why != "" {
@@ -191,12 +206,15 @@ func resultUnchecked(ws, build, test, env string, files map[string][]string, bui
 		}(i)
 	}
 	wg.Wait()
+	mt.build = time.Since(bstart)
 	// a build that failed among others is built again alone, then each copy is tested in turn
 	for i, k := range names {
 		if muts[i].why == "" && failed[i] {
+			rb := time.Now()
 			if err := buildOne(muts[i].dir); err != nil {
 				muts[i].why = err.Error()
 			}
+			mt.build += time.Since(rb)
 		}
 		if muts[i].why != "" {
 			inconclusive = append(inconclusive, k+" ("+muts[i].why+")")
@@ -204,13 +222,18 @@ func resultUnchecked(ws, build, test, env string, files map[string][]string, bui
 		}
 		var code int
 		var err error
+		ts := time.Now()
 		onGPUs(func() { code, _, err = devVerifyRunner(env+"bash "+test+" 2>&1", muts[i].dir, testTimeout) })
+		mt.test += time.Since(ts)
 		if err == nil && code == 0 {
 			unchecked = append(unchecked, k)
 		}
 	}
-	return unchecked, inconclusive
+	return unchecked, inconclusive, mt
 }
+
+// %[1]s the unit, %[2]s test.sh, %[3]d copies, %[4]d built at once, %[5]s their builds, %[6]s their tests
+const mutationTimesFmt = "dev_verify: unit %[1]s: %[2]s ran again on %[3]d copies, each with one kernel's body skipped — built %[4]d at a time in %[5]s, tested one after another in %[6]s"
 
 // mutationCPUs: this machine's CPUs (a variable for tests)
 var mutationCPUs = runtime.NumCPU

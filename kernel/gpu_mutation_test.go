@@ -1,6 +1,7 @@
 package kernel
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -99,5 +100,35 @@ func TestTheCopiesAreBuiltTogetherAndTestedInTurn(t *testing.T) {
 	b, _ := os.ReadFile(filepath.Join(shared, "beside"))
 	if strings.Contains(string(b), "alone") || strings.Count(string(b), "together") != 4 {
 		t.Fatalf("a build ran with no other beside it (beside: %q, took %s)", b, took)
+	}
+}
+
+// 12/12 p67ab651d04's test.sh ended at 16:56:03 and its verdict came at 17:31:30, nothing logged
+// between: what the check of its kernels took is measured, its builds and its tests apart.
+func TestTheCheckOfAUnitsKernelsMeasuresWhatItsBuildsAndTestsTook(t *testing.T) {
+	realRunner(t)
+	ws := t.TempDir()
+	unit := "u_mut_times"
+	build, test := devVerifyScripts(unit)
+	write(t, ws, build, "sleep 0.2")
+	write(t, ws, test, "sleep 0.1; exit 1")
+	files := map[string][]string{}
+	for _, k := range []string{"a_kernel", "b_kernel"} {
+		f := "src/" + k + ".cu"
+		write(t, ws, f, "__global__ void "+k+"(float* x) {\n    x[0] = 1;\n}\n")
+		files[k] = []string{f}
+	}
+	old := mutationCPUs
+	defer func() { mutationCPUs = old }()
+	mutationCPUs = func() int { return 16 } // two at once
+	_, _, mt := resultUncheckedTimed(ws, build, test, "", files, time.Minute, time.Minute)
+	if mt.copies != 2 || mt.parallel != 2 {
+		t.Fatalf("copies %d at once %d", mt.copies, mt.parallel)
+	}
+	if mt.build < 150*time.Millisecond || mt.test < 150*time.Millisecond {
+		t.Errorf("builds %s tests %s", mt.build, mt.test)
+	}
+	if got := fmt.Sprintf(mutationTimesFmt, unit, test, mt.copies, mt.parallel, "1s", "2s"); !strings.Contains(got, "2 copies") || !strings.Contains(got, "2 at a time") {
+		t.Errorf("%q", got)
 	}
 }
