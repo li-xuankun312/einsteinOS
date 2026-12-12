@@ -19,3 +19,23 @@ func TestATreePushedAfterPassingClearsTheTreeTheAttemptHadParked(t *testing.T) {
 		t.Errorf("after the push: continues from %q", f.BaseRef)
 	}
 }
+
+// plans stored before a push cleared the parked tree hold both: 12/12 u0d41014a5a's record of
+// 00:10:38 beside its park on einsteinOS/dev-3b59928b8f-wip-u0d41014a5a-cont, and p4fde6588a6's
+// last failure parked on einsteinOS/dev-3b59928b8f-wip-p4fde6588a6.
+func TestAUnitWithARecordOfAPushedTreeStartsFromTheDevBranch(t *testing.T) {
+	p := &DevPlan{
+		LastFailure:  map[string]DevFailure{"p4fde6588a6": {Kind: "port_count_in_script", BaseRef: "einsteinOS/dev-3b59928b8f-wip-p4fde6588a6", BaseSHA: "1"}},
+		InProgress:   map[string]DevFailure{"u0d41014a5a": {Kind: "port_extra", BaseRef: "einsteinOS/dev-3b59928b8f-wip-u0d41014a5a-cont", BaseSHA: "2"}},
+		PassedPushed: map[string]DevPassedPush{"p4fde6588a6": {Pushed: "b"}, "u0d41014a5a": {Pushed: "b"}},
+	}
+	for _, id := range []string{"p4fde6588a6", "u0d41014a5a"} {
+		if f := p.ResumeFrom(id); f.BaseRef != "" || f.BaseSHA != "" {
+			t.Errorf("%s starts from %q", id, f.BaseRef)
+		}
+	}
+	delete(p.PassedPushed, "p4fde6588a6")
+	if f := p.ResumeFrom("p4fde6588a6"); f.BaseRef == "" {
+		t.Error("with no record: its last failure's park is lost")
+	}
+}

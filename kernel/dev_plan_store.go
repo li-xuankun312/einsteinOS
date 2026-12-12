@@ -665,6 +665,13 @@ func (p *DevPlan) NoteInProgress(id string, f DevFailure) {
 // that attempt never ended, the branch its rejected tree was parked on.
 func (p *DevPlan) ResumeFrom(id string) DevFailure {
 	f := p.LastFailure[id]
+	// a tree the unit pushed after it passed every gate is on the dev branch and later than any
+	// tree an attempt parked: the unit's review is of the branch (12/12 05:41:53 u0d41014a5a,
+	// resumed from its record, was set up on its parked einsteinOS/dev-3b59928b8f-wip-u0d41014a5a-cont)
+	if _, pushed := p.PassedPushed[id]; pushed {
+		f.BaseRef, f.BaseSHA = "", ""
+		return f
+	}
 	// an attempt that has not ended is later than the last one that did (an ended attempt
 	// clears it): its parked tree is where the unit continues
 	if ip, ok := p.InProgress[id]; ok && ip.BaseRef != "" {
