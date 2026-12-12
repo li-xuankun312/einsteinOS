@@ -53,17 +53,25 @@ func linkOutsideUnit(ws, unitID string, changed []string, out string) (string, [
 			return "", nil
 		}
 		b.WriteString(fmt.Sprintf(linkOutsideNameFmt, name, strings.Join(others, ", ")))
+		var order []string // each file once, with every line of it writing the function
+		lines := map[string][]string{}
 		for _, d := range defs {
 			if own[d.file] {
 				return "", nil
 			}
+			if lines[d.file] == nil {
+				order = append(order, d.file)
+			}
+			lines[d.file] = append(lines[d.file], fmt.Sprint(d.n))
+		}
+		for _, f := range order {
 			whose := linkOutsideNoMap
-			if us := owners[d.file]; len(us) > 0 {
+			if us := owners[f]; len(us) > 0 {
 				whose = fmt.Sprintf(linkOutsideMapFmt, strings.Join(us, ", "))
 			}
-			b.WriteString(fmt.Sprintf(linkOutsideFileFmt, d.file, d.n, whose))
-			if !containsStr(files, d.file) {
-				files = append(files, d.file)
+			b.WriteString(fmt.Sprintf(linkOutsideFileFmt, f, strings.Join(lines[f], ","), whose))
+			if !containsStr(files, f) {
+				files = append(files, f)
 			}
 		}
 	}
@@ -113,8 +121,8 @@ const (
 	linkOutsideFmt = "link_outside_unit: the link of unit %[1]s found no definition of functions the links of other units of this run found none of either, and the unit's changes write in none of the files the workspace's sources write them in — measured:\n%[2]s"
 	// %[1]s the function, %[2]s the other units, with when
 	linkOutsideNameFmt = "  %[1]s — the links of %[2]s failed on it too; written in:\n"
-	// %[1]s the file, %[2]d its line, %[3]s whose port maps write into it
-	linkOutsideFileFmt = "    %[1]s:%[2]d — %[3]s\n"
+	// %[1]s the file, %[2]s its lines writing the function, %[3]s whose port maps write into it
+	linkOutsideFileFmt = "    %[1]s:%[2]s — %[3]s\n"
 	// %[1]s the units
 	linkOutsideMapFmt = "the port map of %[1]s writes into it"
 	linkOutsideNoMap  = "no unit's port map writes into it"

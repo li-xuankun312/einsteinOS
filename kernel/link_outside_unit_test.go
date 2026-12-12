@@ -175,3 +175,30 @@ func TestAFailedLinkIsGivenTheChangesWithWhichAnotherUnitsLinkOfTheSameFunctionP
 		t.Error("a unit is given its own passed link")
 	}
 }
+
+// 12/12 00:09:54 the gate's text gave tests/gpu_unit_verify_attn/test_verify_attn_gpu.cu twice, once
+// for line 383 and once for 397, its owners repeated.
+func TestTheLinkGateGivesEachFileOnceWithEveryLineWritingTheFunction(t *testing.T) {
+	ws := linkOutsideWS(t)
+	p := filepath.Join(ws, "tests", "gpu_unit_verify_attn", "test_verify_attn_gpu.cu")
+	os.MkdirAll(filepath.Dir(p), 0o755)
+	os.WriteFile(p, []byte("void a() {\n  native_flash_attn_step(x, s);\n  native_flash_attn_step(y, s);\n}\n"), 0o644)
+	const fn = "baloon::attn_kernels::native_flash_attn_step"
+	out := "undefined reference to `" + fn + "(baloon::FlashArgs const&, void*)'\n"
+	undefinedSeenMu.Lock()
+	saved, savedP := undefinedSeen, undefinedPassed
+	undefinedSeen, undefinedPassed = map[string]map[string]time.Time{fn: {"u8d6745405d": time.Now()}}, map[string]map[string]linkPass{}
+	undefinedSeenMu.Unlock()
+	defer func() {
+		undefinedSeenMu.Lock()
+		undefinedSeen, undefinedPassed = saved, savedP
+		undefinedSeenMu.Unlock()
+	}()
+	text, _ := linkOutsideUnit(ws, "u5e0736f9b8", nil, out)
+	if n := strings.Count(text, "test_verify_attn_gpu.cu"); n != 1 {
+		t.Fatalf("the file given %d times:\n%s", n, text)
+	}
+	if !strings.Contains(text, "test_verify_attn_gpu.cu:2,3 ") {
+		t.Errorf("its lines not given together:\n%s", text)
+	}
+}
