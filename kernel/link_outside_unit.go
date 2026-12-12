@@ -5,6 +5,7 @@ import (
 	"path"
 	"sort"
 	"strings"
+	"time"
 )
 
 // GateLinkOutsideUnit: the verification's link failed on functions that the links of other units
@@ -44,8 +45,8 @@ func linkOutsideUnit(ws, unitID string, changed []string, out string) (string, [
 	var files []string
 	for _, name := range names {
 		others := undefinedOthers(unitID, name)
-		if len(others) == 0 {
-			return "", nil
+		if len(others) == 0 || len(undefinedPassedOthers(unitID, name)) > 0 {
+			return "", nil // another unit's link of it passed: the fix is in what a unit can change
 		}
 		defs := defsOfName(ws, lastName(name))
 		if len(defs) == 0 {
@@ -129,4 +130,45 @@ func linkGate(res *VerifyResult, ws, unitID string, changed []string, out string
 		return
 	}
 	res.Gates, res.Gate, res.GateText, res.GateFiles = []string{GateLinkOutsideUnit}, GateLinkOutsideUnit, text, files
+}
+
+// linkPass: a unit's link that had failed on a function passing, when, with the unit's changes
+type linkPass struct {
+	at      time.Time
+	changed []string
+}
+
+// undefinedPassed: per function, the units of this run whose link failed on it and later passed
+var undefinedPassed = map[string]map[string]linkPass{}
+
+// undefinedLinkPassed records that unitID's build passed (now, with its changes changed): each
+// function its link had failed on in this run (undefinedSeen) moves to undefinedPassed.
+func undefinedLinkPassed(unitID string, changed []string, now time.Time) {
+	undefinedSeenMu.Lock()
+	defer undefinedSeenMu.Unlock()
+	for name, units := range undefinedSeen {
+		if _, failed := units[unitID]; !failed {
+			continue
+		}
+		delete(units, unitID)
+		if undefinedPassed[name] == nil {
+			undefinedPassed[name] = map[string]linkPass{}
+		}
+		undefinedPassed[name][unitID] = linkPass{at: now, changed: append([]string(nil), changed...)}
+	}
+}
+
+// undefinedPassedOthers: the other units whose link failed on name in this run and later passed,
+// sorted by unit.
+func undefinedPassedOthers(unitID, name string) []string {
+	undefinedSeenMu.Lock()
+	defer undefinedSeenMu.Unlock()
+	var out []string
+	for u := range undefinedPassed[name] {
+		if u != unitID {
+			out = append(out, u)
+		}
+	}
+	sort.Strings(out)
+	return out
 }

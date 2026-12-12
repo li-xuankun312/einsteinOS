@@ -111,3 +111,37 @@ func TestALinkFailingWhileTheUnitChangedABuildScriptIsTheUnits(t *testing.T) {
 		t.Error("a test script changed only: not held outside the unit")
 	}
 }
+
+// 12/12 u8d6745405d's link of native_flash_attn_step, failed at 23:47:50, passed at 00:56:07: from
+// then the same failure in another unit is not the tree's, a unit having fixed it.
+func TestALinkFailingOnAFunctionAnotherUnitsLinkPassedSinceIsNotOutsideTheUnit(t *testing.T) {
+	ws := linkOutsideWS(t)
+	const fn = "baloon::attn_kernels::native_flash_attn_step"
+	out := "flash_short.cu:(.text+0x3d2): undefined reference to `" + fn + "(baloon::FlashArgs const&, void*)'\n"
+	undefinedSeenMu.Lock()
+	saved, savedP := undefinedSeen, undefinedPassed
+	undefinedSeen, undefinedPassed = map[string]map[string]time.Time{}, map[string]map[string]linkPass{}
+	undefinedSeenMu.Unlock()
+	defer func() {
+		undefinedSeenMu.Lock()
+		undefinedSeen, undefinedPassed = saved, savedP
+		undefinedSeenMu.Unlock()
+	}()
+
+	undefinedElsewhere("u8d6745405d", []string{fn}, time.Date(2026, 12, 11, 23, 47, 50, 0, time.UTC))
+	undefinedElsewhere("u4decb4e657", []string{fn}, time.Date(2026, 12, 11, 23, 58, 0, 0, time.UTC))
+	undefinedElsewhere("u5e0736f9b8", []string{fn}, time.Date(2026, 12, 12, 0, 9, 54, 0, time.UTC))
+	if text, _ := linkOutsideUnit(ws, "u5e0736f9b8", []string{"src/q2_rows.cu"}, out); text == "" {
+		t.Fatal("before any passed: not held outside")
+	}
+	undefinedLinkPassed("u8d6745405d", []string{".einsteinOS/verify/pd9efd3692a/build.sh"}, time.Date(2026, 12, 12, 0, 56, 7, 0, time.UTC))
+	if got := undefinedPassedOthers("u5e0736f9b8", fn); len(got) != 1 || got[0] != "u8d6745405d" {
+		t.Fatalf("passed: %v", got)
+	}
+	if text, _ := linkOutsideUnit(ws, "u5e0736f9b8", []string{"src/q2_rows.cu"}, out); text != "" {
+		t.Errorf("another unit's link passed since: held outside the unit:\n%s", text)
+	}
+	if others := undefinedOthers("u5e0736f9b8", fn); len(others) != 1 || !strings.Contains(others[0], "u4decb4e657") {
+		t.Errorf("a unit whose link passed still listed as failing: %v", others)
+	}
+}

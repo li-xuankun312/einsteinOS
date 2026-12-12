@@ -524,6 +524,7 @@ func runUnitVerifyAlone(ws, unitID, gpuUsable string, req UnitRequirements, chan
 			}
 			res.BuiltNothing = builtNothing(m, build)
 			res.Compile = "pass"
+			undefinedLinkPassed(unitID, changed, time.Now())
 			return runUnitTestStage(ws, unitID, gpuUsable, req, changed, buildTimeout, testTimeout, env, build, test, res, start)
 		}
 	}
@@ -562,6 +563,7 @@ func runUnitVerifyAlone(ws, unitID, gpuUsable string, req UnitRequirements, chan
 		return finish()
 	}
 	res.Compile = "pass"
+	undefinedLinkPassed(unitID, changed, time.Now())
 	if (req.GPU() || req.RequireGPU) && len(presentGPUCompilers()) > 0 {
 		res.NoToolchain = buildWithoutToolchain(ws, build, buildTimeout)
 		if !res.NoToolchain.Measured {
