@@ -654,6 +654,7 @@ func (r *devRun) runUnit(unit DevPlanNode, idx, total int) (stdout string, passe
 	}
 	var convID string
 	var status map[string]string
+	verifying := 0 // the attempt's verifications running with the run's lock let go
 	for try := 1; won == nil && try <= 5; try++ {
 		var ferr error
 		r.whileWaiting(func() { waitRoleEnded(role, r.repo, unit.ID) })
@@ -700,7 +701,17 @@ func (r *devRun) runUnit(unit DevPlanNode, idx, total int) (stdout string, passe
 			// branch if its run's tokens agree (e2e_agreed_tree.go), and, if it passes, what the
 			// attempt pushes (devPushWon)
 			held, heldChanged, heldRemoved := keepVerifiedDelta(mirror, tree.files)
-			o := devVerifyOnly(cloneDir, mirror, r.branch, baseRef, unit.ID, r.gpuUsable(), base, r.shown(unit))
+			// the build and test hold no plan: the run's lock is let go while they run, the slots
+			// bounding how many run at once (verify_slots.go). 12/12 from 16:04:59 the done-line
+			// verifications of five units ran one after another for 34 minutes with the lock held,
+			// and u4decb4e657, whose conversation had ended at 16:04:58, took it at 16:38:28 to
+			// push; p3798e66f3c, passed at 16:28:18, was reviewed from 17:42:02
+			gpu, shown := r.gpuUsable(), r.shown(unit)
+			verifying++ // read under the lock: the attempt's verdict waits for it (below)
+			o := r.verifyLetGo(func() UnitVerifyOutcome {
+				return devVerifyOnly(cloneDir, mirror, r.branch, baseRef, unit.ID, gpu, base, shown)
+			})
+			verifying--
 			noteMirrorVerifyGates(unit.ID, o.Result.Gates)
 			noteMirrorTold(unit.ID, time.Now(), time.Since(startedAt))
 			if errors.Is(o.Err, errBranchMoved) {
@@ -966,6 +977,9 @@ func (r *devRun) runUnit(unit DevPlanNode, idx, total int) (stdout string, passe
 			Wait(child)
 			waitAbandoned(child, r.repo, unit.ID)
 		})
+		// a verification a part's write started, running with the lock let go, ends before the
+		// attempt reads what it found (won, pre)
+		waitVerifications(r, &verifying)
 		unitID := unit.ID
 		afterIntegrationParts(unitID, func() {
 			registerMirrorVerify(unitID, nil)
