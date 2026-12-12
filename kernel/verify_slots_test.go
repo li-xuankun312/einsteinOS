@@ -1,6 +1,7 @@
 package kernel
 
 import (
+	"os"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -96,4 +97,55 @@ func TestTheAttemptWaitsForItsVerificationsRunningWithTheLockLetGo(t *testing.T)
 		t.Fatalf("returned with %d running after %s", n, time.Since(start))
 	}
 	r.mu.Unlock()
+}
+
+// with verifications beside each other their GPU tests still run one after another, as a
+// verification's own copies always did (ac70e28e).
+func TestTwoVerificationsGPUTestsDoNotRunAtOnce(t *testing.T) {
+	var running, most int32
+	var wg sync.WaitGroup
+	for i := 0; i < 4; i++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			onGPUs(func() {
+				n := atomic.AddInt32(&running, 1)
+				if n > atomic.LoadInt32(&most) {
+					atomic.StoreInt32(&most, n)
+				}
+				time.Sleep(10 * time.Millisecond)
+				atomic.AddInt32(&running, -1)
+			})
+		}()
+	}
+	wg.Wait()
+	if most != 1 {
+		t.Fatalf("%d GPU stages at once", most)
+	}
+}
+
+func TestATestShRunHoldsTheGPUsStage(t *testing.T) {
+	bootKernel()
+	ws := t.TempDir()
+	write(t, ws, ".einsteinOS/verify/u_gpu1/build.sh", "exit 0\n")
+	write(t, ws, ".einsteinOS/verify/u_gpu1/test.sh", "sleep 0.3\n")
+	defer os.RemoveAll(unitTmpDir("u_gpu1"))
+	done := make(chan struct{})
+	go func() {
+		runUnitVerifyWith(ws, "u_gpu1", "", UnitRequirements{}, []string{".einsteinOS/verify/u_gpu1/build.sh"}, 30e9, 30e9)
+		close(done)
+	}()
+	held := false
+	for i := 0; i < 100 && !held; i++ {
+		time.Sleep(10 * time.Millisecond)
+		if gpuStageMu.TryLock() {
+			gpuStageMu.Unlock()
+		} else {
+			held = true
+		}
+	}
+	<-done
+	if !held {
+		t.Fatal("test.sh ran without the GPUs' stage held")
+	}
 }

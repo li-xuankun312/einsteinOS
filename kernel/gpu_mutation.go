@@ -202,7 +202,9 @@ func resultUnchecked(ws, build, test, env string, files map[string][]string, bui
 			inconclusive = append(inconclusive, k+" ("+muts[i].why+")")
 			continue
 		}
-		code, _, err := devVerifyRunner(env+"bash "+test+" 2>&1", muts[i].dir, testTimeout)
+		var code int
+		var err error
+		onGPUs(func() { code, _, err = devVerifyRunner(env+"bash "+test+" 2>&1", muts[i].dir, testTimeout) })
 		if err == nil && code == 0 {
 			unchecked = append(unchecked, k)
 		}

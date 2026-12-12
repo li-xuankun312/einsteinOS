@@ -633,7 +633,11 @@ func runUnitTestStage(ws, unitID, gpuUsable string, req UnitRequirements, change
 	}
 	noteCrashStage(unitID, test, probeLog)
 	tstart := time.Now()
-	code, out, ttrace, err := runWatched(testEnv+"bash "+test+" 2>&1", ws, testTimeout)
+	var code int
+	var out string
+	var ttrace ProcTrace
+	var err error
+	onGPUs(func() { code, out, ttrace, err = runWatched(testEnv+"bash "+test+" 2>&1", ws, testTimeout) })
 	CrashNote(fmt.Sprintf("unit %s: %s ended (exit %d)", unitID, test, code))
 	log.Printf(verifyProcTimesFmt, unitID, test, time.Since(tstart).Round(time.Second), procTimesByExe(ttrace.Processes), e2eProcTimes(ttrace.Processes, e2eProcTimesMin))
 	ttrace.ProbeErr = probeErr
@@ -717,7 +721,9 @@ func runUnitTestStage(ws, unitID, gpuUsable string, req UnitRequirements, change
 		// the integration unit: the port against the reference and the integration before,
 		// on this machine (eval_integration.go)
 		// the end-to-end run, measured while only the port map's bookkeeping holds it (e2e_preview.go)
-		if p := e2ePreview(ws, unitID, res); p != "" {
+		var p string
+		onGPUs(func() { p = e2ePreview(ws, unitID, res) })
+		if p != "" {
 			// the port map's rows judged again by the run just measured (e2e_measured.go)
 			regateAfterE2E(&res, func() ([]string, []string) {
 				return unitGatesAll(unitGateInput(ws, unitID, req, changed, res.Build, res.Test, res.NoToolchain))
@@ -731,7 +737,7 @@ func runUnitTestStage(ws, unitID, gpuUsable string, req UnitRequirements, change
 			// the verification's own line comes when the evaluation returns, which can be
 			// hours later: what was measured until here is logged now
 			log.Printf("dev_verify: unit %s: compile=%s smoke=%s, every gate passed — the integration's evaluation starts", unitID, res.Compile, res.Smoke)
-			res.Gate, res.GateText = fn(ws, req.Benches)
+			onGPUs(func() { res.Gate, res.GateText = fn(ws, req.Benches) })
 		}
 	}
 	if machineGate != "" && res.Gate != machineGate {
