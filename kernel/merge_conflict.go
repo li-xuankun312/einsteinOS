@@ -82,3 +82,42 @@ const mergeBranchIntoUnitMsgFmt = "merge %[1]s into %[2]s: the files both change
 
 // %[1]s the repo, %[2]s the unit, %[3]s the dev branch, %[4]s the unit's branch, %[5]s the commit
 const mergeBranchIntoUnitLogFmt = "dev_from_theorems: %[1]s unit %[2]s: %[3]s merged into %[4]s (%[5]s), the files both changed as %[3]s holds them — the next attempt continues from it"
+
+// mergeConflictFacts: for each file of a conflict, the commits of the dev branch to that changed
+// it since the unit's tree fromSHA left it — when, and their subjects, which name the unit whose
+// tree each merged — and the unit's own version as a diff against the version the dev branch
+// holds, which its next attempt continues from. 12/12 u4decb4e657's and u8d6745405d's changes to
+// .einsteinOS/verify/pd9efd3692a/build.sh were both made to link native_flash_attn_step.
+func mergeConflictFacts(cloneDir, fromSHA, to string, files []string) string {
+	if fromSHA == "" || len(files) == 0 {
+		return ""
+	}
+	tip := "origin/" + to
+	base := gitLine(cloneDir, "merge-base", fromSHA, tip)
+	var b strings.Builder
+	for _, f := range files {
+		commits := ""
+		if base != "" {
+			commits = gitLine(cloneDir, "log", "--format=    %h %cd %s", "--date=format:%m/%d %H:%M:%S", base+".."+tip, "--", f)
+		}
+		if commits == "" {
+			commits = mergeConflictNoCommits
+		}
+		diff := gitLine(cloneDir, "diff", tip, fromSHA, "--", f)
+		if len(diff) > mergeConflictDiffMax {
+			diff = diff[:mergeConflictDiffMax] + "\n…"
+		}
+		b.WriteString(fmt.Sprintf(mergeConflictFileFmt, f, to, commits, diff))
+	}
+	return fmt.Sprintf(mergeConflictFactsFmt, to, b.String())
+}
+
+const (
+	// the attempt's prompt gives a failure's first 3500 bytes (unitPrompt): two files' diffs fit
+	mergeConflictDiffMax = 1200
+	// %[1]s the dev branch, %[2]s the files
+	mergeConflictFactsFmt = "[THE FILES YOUR VERIFIED TREE AND %[1]s BOTH CHANGED — this attempt continues from your tree with them as %[1]s holds them]\n%[2]s"
+	// %[1]s the file, %[2]s the dev branch, %[3]s its commits, %[4]s the diff
+	mergeConflictFileFmt   = "  %[1]s — changed on %[2]s since your tree left it by:\n%[3]s\n  your version, as a diff from %[2]s's:\n%[4]s\n"
+	mergeConflictNoCommits = "    (no commit found)"
+)

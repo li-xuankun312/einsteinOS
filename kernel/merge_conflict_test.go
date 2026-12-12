@@ -79,3 +79,21 @@ func TestTheDevBranchIsMergedIntoAUnitsConflictingBranchTakingItsSideOfTheConfli
 		t.Errorf("still does not merge: %v", err)
 	}
 }
+
+// 12/12 u4decb4e657's and u8d6745405d's changes to the same build script were both made to link
+// native_flash_attn_step; the next attempt is told whose commit the dev branch's version is and
+// what its own was.
+func TestAConflictsNextAttemptIsGivenWhoChangedEachFileOnTheBranchAndItsOwnVersion(t *testing.T) {
+	_, clone, wip := conflictRemote(t)
+	git(t, clone, "fetch", "-q", "origin")
+	own := gitLine(clone, "rev-parse", "origin/"+wip)
+	got := mergeConflictFacts(clone, own, "einsteinOS/dev-7", []string{".einsteinOS/verify/pd9efd3692a/build.sh"})
+	for _, w := range []string{".einsteinOS/verify/pd9efd3692a/build.sh", "merge verified u8d6745405d", "-nvcc native_flash_attn.cu flash_short.cu -o a", "+nvcc native_flash_attn.cu -o a"} {
+		if !strings.Contains(got, w) {
+			t.Errorf("%q not in:\n%s", w, got)
+		}
+	}
+	if mergeConflictFacts(clone, "", "einsteinOS/dev-7", []string{"x"}) != "" {
+		t.Error("facts with no tree of the unit's")
+	}
+}
