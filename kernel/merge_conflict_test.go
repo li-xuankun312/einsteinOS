@@ -58,3 +58,24 @@ func TestAVerifiedTreeThatWouldNotMergeIsAConflictOfItsFilesNotTheNetworks(t *te
 		t.Error("a network error taken for a conflict")
 	}
 }
+
+// 12/12 u4decb4e657's next attempt would have continued from the same tree to the same conflict.
+func TestTheDevBranchIsMergedIntoAUnitsConflictingBranchTakingItsSideOfTheConflict(t *testing.T) {
+	bare, clone, wip := conflictRemote(t)
+	sha, err := mergeBranchIntoUnit(clone, "o/baloon", wip, "einsteinOS/dev-7")
+	if err != nil || sha == "" {
+		t.Fatalf("merge: %q %v", sha, err)
+	}
+	show := func(ref, f string) string {
+		return gitLine(bare, "--git-dir", bare, "show", ref+":"+f)
+	}
+	if got := show(wip, ".einsteinOS/verify/pd9efd3692a/build.sh"); got != "nvcc native_flash_attn.cu flash_short.cu -o a" {
+		t.Errorf("the conflicting file: %q", got)
+	}
+	if got := show(wip, "src/gdn_fused.cu"); got != "own" {
+		t.Errorf("the unit's own change: %q", got)
+	}
+	if err := promoteBranch(clone, "o/baloon", wip, "einsteinOS/dev-7"); err != nil {
+		t.Errorf("still does not merge: %v", err)
+	}
+}

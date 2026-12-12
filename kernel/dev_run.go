@@ -1089,6 +1089,13 @@ func (r *devRun) runUnit(unit DevPlanNode, idx, total int) (stdout string, passe
 	}
 	if f, ok := mergeConflictFailure(out.Err, r.devRepo); ok {
 		log.Printf(mergeConflictLogFmt, r.repo, unit.ID, out.Err)
+		// the next attempt continues from the unit's tree with the dev branch merged in
+		if sha, err := mergeBranchIntoUnit(cloneDir, r.devRepo, f.BaseRef, r.branch); err != nil {
+			log.Printf("dev_from_theorems: %s unit %s: %v", r.repo, unit.ID, err)
+		} else {
+			f.BaseSHA = sha
+			log.Printf(mergeBranchIntoUnitLogFmt, r.repo, unit.ID, r.branch, f.BaseRef, shortSHA(sha))
+		}
 		plan.Fail(unit.ID, f)
 		devPlanSave(r.repo, r.devRepo, r.branch, plan, fmt.Sprintf("plan: unit %s %s", unit.ID, FailMergeConflict))
 		return stdout, false, false

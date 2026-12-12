@@ -53,3 +53,32 @@ func mergeConflictFailure(err error, devRepo string) (DevFailure, bool) {
 
 // %[1]s the repo, %[2]s the unit, %[3]v the conflict
 const mergeConflictLogFmt = "dev_from_theorems: %[1]s unit %[2]s: %[3]v — the attempt ends on it, not counted against the unit; the next continues from its branch"
+
+// mergeBranchIntoUnit merges the dev branch to into the unit's branch from, the files both
+// changed taken as the dev branch holds them and every other change of the unit's kept, pushes
+// from, and returns its new commit: the tree the unit's next attempt continues from, which then
+// merges into the dev branch, verified again as any attempt's tree is. 12/12 11:25:31
+// u4decb4e657's tree would not merge for two build scripts u8d6745405d's merged tree had changed,
+// and its next attempt would have continued from the same tree to the same conflict.
+func mergeBranchIntoUnit(cloneDir, devRepo, from, to string) (string, error) {
+	if err := gitUseBranchFromRemote(cloneDir, from, to); err != nil {
+		return "", err
+	}
+	msg := fmt.Sprintf(mergeBranchIntoUnitMsgFmt, to, from)
+	if err := runLocalGit(fmt.Sprintf("cd %q && git -c user.email=einsteinOS@kernel -c user.name=einsteinOS merge --no-ff -X theirs %q -m %q 2>&1", cloneDir, "origin/"+to, msg), cloneDir); err != nil {
+		runLocalGit(fmt.Sprintf("cd %q && git merge --abort 2>/dev/null", cloneDir), cloneDir)
+		return "", fmt.Errorf("merge origin/%s into %s: %w", to, from, err)
+	}
+	if err := devGitPush(cloneDir, devRepo, from, 20); err != nil {
+		return "", err
+	}
+	sha := gitLine(cloneDir, "rev-parse", "HEAD")
+	noteKernelPush(devRepo, from, sha)
+	return sha, nil
+}
+
+// %[1]s the dev branch, %[2]s the unit's branch
+const mergeBranchIntoUnitMsgFmt = "merge %[1]s into %[2]s: the files both changed as %[1]s holds them"
+
+// %[1]s the repo, %[2]s the unit, %[3]s the dev branch, %[4]s the unit's branch, %[5]s the commit
+const mergeBranchIntoUnitLogFmt = "dev_from_theorems: %[1]s unit %[2]s: %[3]s merged into %[4]s (%[5]s), the files both changed as %[3]s holds them — the next attempt continues from it"
