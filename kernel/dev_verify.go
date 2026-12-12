@@ -797,8 +797,13 @@ func unitGateInput(ws, unitID string, req UnitRequirements, changed []string, bu
 		missingGroups = integrationMissingGroups(unitID)
 		missingOff = integrationMissingOff(unitID)
 		opKernels = integrationOpKernels(ws, unitID)
-		otherPorted = integrationOtherPorted(ws, unitID)
 	}
+	// every unit's: a kernel another unit's port map writes is that unit's port, not one this
+	// unit must map. 12/12 u5e0736f9b8 changed src/kernels/gpu/iq_quant.cu, whose six kernels
+	// pcd027bc02f's port map writes from src/kernels/cuda/iq_kernels.cu; kernel_unported held them
+	// at 16:13:15, port_extra and port_name_foreign held the rows it then wrote from its own
+	// reference at 16:47:53, and port_ref_file_unknown the rows from iq_kernels.cu at 17:52:41
+	otherPorted = integrationOtherPorted(ws, unitID)
 	mutScript, mutMissing := testMutatesMissing(ws, unitID, changed)
 	portMissingLines := portMissing(ws, unitID, req.Symbols)
 	var portMissingText string

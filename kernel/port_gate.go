@@ -844,8 +844,8 @@ func integrationOpKernels(ws, unitID string) []string {
 	return out
 }
 
-// integrationOtherPorted: for the integration unit, per file, the kernels in it the other units'
-// port maps write.
+// integrationOtherPorted: for a unit, per file, the kernels in it the other units' port maps
+// write — the integration unit's first, every unit's since 12/12.
 func integrationOtherPorted(ws, unitID string) map[string]map[string]bool {
 	out := map[string]map[string]bool{}
 	maps, _ := filepath.Glob(filepath.Join(ws, ".einsteinOS", "port", "*.tsv"))
