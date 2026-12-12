@@ -638,6 +638,10 @@ func (p *DevPlan) NotePassedPushed(id string, d DevPassedPush) {
 		p.PassedPushed = map[string]DevPassedPush{}
 	}
 	p.PassedPushed[id] = d
+	// the tree the attempt had rejected and parked is older than the one it pushed: a run
+	// started before the review does not continue from it (12/12 05:41:53 u0d41014a5a, resumed
+	// from its record, was set up on einsteinOS/dev-3b59928b8f-wip-u0d41014a5a-cont)
+	delete(p.InProgress, id)
 }
 
 // DropPassedPushed forgets the unit's record, its tree no longer on the branch it was pushed into.
