@@ -145,3 +145,33 @@ func TestALinkFailingOnAFunctionAnotherUnitsLinkPassedSinceIsNotOutsideTheUnit(t
 		t.Errorf("a unit whose link passed still listed as failing: %v", others)
 	}
 }
+
+// 12/12 u5e0736f9b8's link of native_flash_attn_step was failing still at 01:17, after
+// u8d6745405d's had passed at 00:56:07 with its changes to two build.sh files it was not given.
+func TestAFailedLinkIsGivenTheChangesWithWhichAnotherUnitsLinkOfTheSameFunctionPassed(t *testing.T) {
+	const fn = "baloon::attn_kernels::native_flash_attn_step"
+	out := "flash_short.cu:(.text+0x3d2): undefined reference to `" + fn + "(baloon::FlashArgs const&, void*)'\n"
+	undefinedSeenMu.Lock()
+	saved, savedP := undefinedSeen, undefinedPassed
+	undefinedSeen, undefinedPassed = map[string]map[string]time.Time{}, map[string]map[string]linkPass{}
+	undefinedSeenMu.Unlock()
+	defer func() {
+		undefinedSeenMu.Lock()
+		undefinedSeen, undefinedPassed = saved, savedP
+		undefinedSeenMu.Unlock()
+	}()
+	if got := undefinedPassedNear("u5e0736f9b8", out); got != "" {
+		t.Fatalf("none passed: %q", got)
+	}
+	undefinedElsewhere("u8d6745405d", []string{fn}, time.Date(2026, 12, 11, 23, 47, 50, 0, time.UTC))
+	undefinedLinkPassed("u8d6745405d", []string{".einsteinOS/verify/pd9efd3692a/build.sh", ".einsteinOS/verify/uintegration01529aaa82b9/build.sh"}, time.Date(2026, 12, 12, 0, 56, 7, 0, time.UTC))
+	got := undefinedPassedNear("u5e0736f9b8", out)
+	for _, w := range []string{fn, "u8d6745405d", "00:56:07", ".einsteinOS/verify/pd9efd3692a/build.sh", ".einsteinOS/verify/uintegration01529aaa82b9/build.sh"} {
+		if !strings.Contains(got, w) {
+			t.Errorf("%q not in:\n%s", w, got)
+		}
+	}
+	if undefinedPassedNear("u8d6745405d", out) != "" {
+		t.Error("a unit is given its own passed link")
+	}
+}

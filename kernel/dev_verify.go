@@ -546,7 +546,7 @@ func runUnitVerifyAlone(ws, unitID, gpuUsable string, req UnitRequirements, chan
 		// the compiler's errors wherever they are in the output, not only in its last 3000 bytes
 		errs := compileErrorLines(out, compileErrorLinesMax)
 		if errs != "" {
-			errs += undefinedRefNearFor(ws, unitID, out) + multipleDefNear(ws, out) + cmdlineMacroNear(ws, build, out) + undeclaredNear(ws, out) + undeclaredOnceWritten(unitID, out)
+			errs += undefinedRefNearFor(ws, unitID, out) + undefinedPassedNear(unitID, out) + multipleDefNear(ws, out) + cmdlineMacroNear(ws, build, out) + undeclaredNear(ws, out) + undeclaredOnceWritten(unitID, out)
 		}
 		if errs != "" && !strings.Contains(res.BuildOut, errs) {
 			res.BuildOut = fmt.Sprintf(compileErrorsFmt, strings.Count(errs, "\n"), errs) + res.BuildOut

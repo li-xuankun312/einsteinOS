@@ -172,3 +172,54 @@ func undefinedPassedOthers(unitID, name string) []string {
 	sort.Strings(out)
 	return out
 }
+
+// undefinedPassedNear: for each function the failed link out found no definition of, the other
+// units of this run whose link had failed on it and passed since — when, and the files their
+// changes wrote — the changes that made the same link pass. 12/12 u5e0736f9b8's link of
+// native_flash_attn_step was failing still at 01:17, after u8d6745405d's had passed at 00:56:07
+// with its changes to .einsteinOS/verify/pd9efd3692a/build.sh and
+// .einsteinOS/verify/uintegration01529aaa82b9/build.sh, which u5e0736f9b8 was not given.
+func undefinedPassedNear(unitID, out string) string {
+	var names []string
+	for _, m := range undefinedRefRe.FindAllStringSubmatch(out, -1) {
+		if b := funcBaseName(m[1]); b != "" && !containsStr(names, b) {
+			names = append(names, b)
+		}
+	}
+	undefinedSeenMu.Lock()
+	defer undefinedSeenMu.Unlock()
+	var b strings.Builder
+	for _, name := range names {
+		var units []string
+		for u := range undefinedPassed[name] {
+			if u != unitID {
+				units = append(units, u)
+			}
+		}
+		sort.Strings(units)
+		for _, u := range units {
+			p := undefinedPassed[name][u]
+			files := p.changed
+			more := ""
+			if len(files) > undefinedPassedFilesMax {
+				more = fmt.Sprintf(undefinedPassedMoreFmt, len(files)-undefinedPassedFilesMax)
+				files = files[:undefinedPassedFilesMax]
+			}
+			b.WriteString(fmt.Sprintf(undefinedPassedLineFmt, name, u, p.at.Format("15:04:05"), strings.Join(files, " "), more))
+		}
+	}
+	if b.Len() == 0 {
+		return ""
+	}
+	return fmt.Sprintf(undefinedPassedFmt, b.String())
+}
+
+const (
+	undefinedPassedFilesMax = 12
+	// %[1]s the lines
+	undefinedPassedFmt = "[THE LINKS OF OTHER UNITS OF THIS RUN THAT FAILED ON THESE FUNCTIONS AND PASSED SINCE — with the files their changes wrote]\n%[1]s"
+	// %[1]s the function, %[2]s the unit, %[3]s when its build passed, %[4]s the files, %[5]s how many more
+	undefinedPassedLineFmt = "  %[1]s — unit %[2]s's link passed at %[3]s; its changes: %[4]s%[5]s\n"
+	// %[1]d how many more files
+	undefinedPassedMoreFmt = " (+%[1]d more)"
+)
