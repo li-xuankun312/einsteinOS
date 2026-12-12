@@ -2,6 +2,7 @@ package kernel
 
 import (
 	"fmt"
+	"path"
 	"sort"
 	"strings"
 )
@@ -33,6 +34,9 @@ func linkOutsideUnit(ws, unitID string, changed []string, out string) (string, [
 	}
 	own := map[string]bool{}
 	for _, f := range changed {
+		if isBuildScript(f) {
+			return "", nil // what is compiled into the link is the unit's to change
+		}
 		own[f] = true
 	}
 	owners := wsPortFileOwners(ws)
@@ -64,6 +68,19 @@ func linkOutsideUnit(ws, unitID string, changed []string, out string) (string, [
 	}
 	sort.Strings(files)
 	return fmt.Sprintf(linkOutsideFmt, unitID, b.String()), files
+}
+
+// isBuildScript: whether the file decides what a build compiles and links — a unit's
+// build.sh (.einsteinOS/verify/<unit>/build.sh), a Makefile or a CMakeLists.txt. 12/12 u8d6745405d
+// changed .einsteinOS/verify/pd9efd3692a/build.sh and .einsteinOS/verify/uintegration01529aaa82b9/
+// build.sh and its link of native_flash_attn_step passed at 00:56:07, and u4decb4e657 the same at
+// 01:16:33: the link the gate held outside the unit was the unit's to fix, in a build script.
+func isBuildScript(f string) bool {
+	switch path.Base(f) {
+	case "build.sh", "Makefile", "makefile", "GNUmakefile", "CMakeLists.txt":
+		return true
+	}
+	return strings.HasSuffix(f, ".cmake") || strings.HasSuffix(f, ".mk")
 }
 
 // undefinedOthers: the other units whose links failed in this run on the function name, with

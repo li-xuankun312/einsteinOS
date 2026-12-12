@@ -89,3 +89,25 @@ func TestARunStopsOnALinkOutsideTheUnitSayingItIsTheTrees(t *testing.T) {
 		t.Errorf("stop: %v", err)
 	}
 }
+
+// 12/12 u5e0736f9b8 changed .einsteinOS/verify/pd9efd3692a/build.sh and was held outside the unit
+// at 00:09:54; u8d6745405d changing that build.sh and the integration unit's passed its link of
+// the same function at 00:56:07, u4decb4e657 the same at 01:16:33.
+func TestALinkFailingWhileTheUnitChangedABuildScriptIsTheUnits(t *testing.T) {
+	ws := linkOutsideWS(t)
+	const fn = "baloon::attn_kernels::native_flash_attn_step"
+	out := "flash_short.cu:(.text+0x3d2): undefined reference to `" + fn + "(baloon::FlashArgs const&, void*)'\n"
+	undefinedSeenMu.Lock()
+	saved := undefinedSeen
+	undefinedSeen = map[string]map[string]time.Time{fn: {"u8d6745405d": time.Date(2026, 12, 11, 23, 47, 50, 0, time.UTC)}}
+	undefinedSeenMu.Unlock()
+	defer func() { undefinedSeenMu.Lock(); undefinedSeen = saved; undefinedSeenMu.Unlock() }()
+	for _, f := range []string{".einsteinOS/verify/pd9efd3692a/build.sh", "src/CMakeLists.txt", "Makefile", "cmake/flags.cmake"} {
+		if text, _ := linkOutsideUnit(ws, "u5e0736f9b8", []string{"src/q2_rows.cu", f}, out); text != "" {
+			t.Errorf("changed %s: held outside the unit", f)
+		}
+	}
+	if text, _ := linkOutsideUnit(ws, "u5e0736f9b8", []string{"src/q2_rows.cu", ".einsteinOS/verify/u5e0736f9b8/test.sh"}, out); text == "" {
+		t.Error("a test script changed only: not held outside the unit")
+	}
+}
