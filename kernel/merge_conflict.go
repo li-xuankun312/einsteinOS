@@ -121,3 +121,25 @@ const (
 	mergeConflictFileFmt   = "  %[1]s — changed on %[2]s since your tree left it by:\n%[3]s\n  your version, as a diff from %[2]s's:\n%[4]s\n"
 	mergeConflictNoCommits = "    (no commit found)"
 )
+
+// passedTreeOnBase: when an attempt's verdict passed and its push put the tree on the unit's
+// branch baseRef (its commit there now, not before) but not into the dev branch, where the
+// requeued attempt continues — that commit — in place of a tree the attempt had parked before it
+// passed. 12/12 u4decb4e657's verified tree was committed onto einsteinOS/dev-3b59928b8f-wip-
+// u4decb4e657 at 11:25:23 and its push into the dev branch failed; the requeued attempt, and at
+// 14:19:49 the run after a restart, continued from …-wip-u4decb4e657-cont, the tree it had
+// rejected for compile_fail before.
+func passedTreeOnBase(out UnitVerifyOutcome, baseRef, branch, before, now string) (DevFailure, bool) {
+	if !out.Verified || !out.Result.Passed() || baseRef == branch || now == "" || now == before {
+		return DevFailure{}, false
+	}
+	return DevFailure{Kind: passedTreeOnBaseKind, BaseRef: baseRef, BaseSHA: now}, true
+}
+
+const passedTreeOnBaseKind = "passed_not_merged"
+
+// %[1]s the repo, %[2]s the unit, %[3]s its branch, %[4]s the commit
+const passedTreeOnBaseLogFmt = "dev_from_theorems: %[1]s unit %[2]s: its passed tree is on %[3]s (%[4]s) and not yet in the dev branch — the requeued attempt continues from it"
+
+// %[1]s the repo, %[2]s the unit, %[3]s its branch, %[4]s the commit
+const passedTreeResumeLogFmt = "dev_from_theorems: %[1]s unit %[2]s: its last attempt's tree passed every gate and is on %[3]s (%[4]s), not yet in the dev branch — continuing from it"

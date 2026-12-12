@@ -97,3 +97,33 @@ func TestAConflictsNextAttemptIsGivenWhoChangedEachFileOnTheBranchAndItsOwnVersi
 		t.Error("facts with no tree of the unit's")
 	}
 }
+
+// 12/12 u4decb4e657's verified tree was committed onto …-wip-u4decb4e657 at 11:25:23 and did not
+// reach the dev branch; its requeued attempt, and the run after a restart at 14:19:49, continued
+// from …-wip-u4decb4e657-cont, the tree it had rejected for compile_fail before.
+func TestARequeuedAttemptWhosePassedTreeIsOnItsBranchContinuesFromIt(t *testing.T) {
+	passed := UnitVerifyOutcome{Verified: true, Result: VerifyResult{Compile: "pass", Smoke: "pass"}}
+	const wip, dev = "einsteinOS/dev-3b59928b8f-wip-u4decb4e657", "einsteinOS/dev-3b59928b8f"
+	f, ok := passedTreeOnBase(passed, wip, dev, "aaa", "bbb")
+	if !ok || f.BaseRef != wip || f.BaseSHA != "bbb" {
+		t.Fatalf("%+v %v", f, ok)
+	}
+	p := &DevPlan{}
+	p.NoteInProgress("u4decb4e657", DevFailure{Kind: "compile_fail", BaseRef: wip + "-cont"})
+	p.NoteInProgress("u4decb4e657", f)
+	if got := p.ResumeFrom("u4decb4e657"); got.BaseRef != wip || got.BaseSHA != "bbb" {
+		t.Errorf("continues from %q", got.BaseRef)
+	}
+	for name, c := range map[string]struct {
+		out          UnitVerifyOutcome
+		base, before string
+	}{
+		"failed verdict":    {UnitVerifyOutcome{Verified: true, Result: VerifyResult{Compile: "fail"}}, wip, "aaa"},
+		"nothing committed": {passed, wip, "bbb"},
+		"on the dev branch": {passed, dev, "aaa"},
+	} {
+		if _, ok := passedTreeOnBase(c.out, c.base, dev, c.before, "bbb"); ok {
+			t.Errorf("%s: recorded", name)
+		}
+	}
+}

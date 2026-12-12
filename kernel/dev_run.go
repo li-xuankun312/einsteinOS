@@ -504,7 +504,9 @@ func (r *devRun) runUnit(unit DevPlanNode, idx, total int) (stdout string, passe
 	defer r.mu.Unlock()
 	plan := r.plan
 	fail := plan.ResumeFrom(unit.ID)
-	if ip, ok := plan.InProgress[unit.ID]; ok && fail.BaseRef == ip.BaseRef {
+	if ip, ok := plan.InProgress[unit.ID]; ok && fail.BaseRef == ip.BaseRef && ip.Kind == passedTreeOnBaseKind {
+		log.Printf(passedTreeResumeLogFmt, r.repo, unit.ID, ip.BaseRef, shortSHA(ip.BaseSHA))
+	} else if ok && fail.BaseRef == ip.BaseRef {
 		log.Printf("dev_from_theorems: %s unit %s: its last attempt was stopped before it ended — continuing from the tree it had rejected at %s (gate=%q)", r.repo, unit.ID, ip.BaseRef, ip.Kind)
 		// a park the plan recorded without its gates' text: the newest whole text written for
 		// the unit (gatesTextDir) is what the parked tree was rejected for
@@ -1049,6 +1051,7 @@ func (r *devRun) runUnit(unit DevPlanNode, idx, total int) (stdout string, passe
 	if won != nil {
 		defer os.RemoveAll(won.held)
 	}
+	baseBefore := KernelPushed(r.devRepo, baseRef) // a commit the verdict's push puts on baseRef differs
 	for try := 1; try <= 3; try++ {
 		if won != nil {
 			out = wonVerdict(wonPushed, wonOut, func() UnitVerifyOutcome {
@@ -1109,6 +1112,11 @@ func (r *devRun) runUnit(unit DevPlanNode, idx, total int) (stdout string, passe
 	}
 	if out.Err != nil {
 		// the code is still in the mirror; this is the network's failure, not the child's
+		if f, ok := passedTreeOnBase(out, baseRef, r.branch, baseBefore, KernelPushed(r.devRepo, baseRef)); ok {
+			plan.NoteInProgress(unit.ID, f) // the requeued attempt continues from the passed tree
+			devPlanSave(r.repo, r.devRepo, r.branch, plan, fmt.Sprintf("plan: unit %s passed tree on %s", unit.ID, baseRef))
+			log.Printf(passedTreeOnBaseLogFmt, r.repo, unit.ID, baseRef, shortSHA(f.BaseSHA))
+		}
 		return stdout, false, true
 	}
 	st := out.Status
