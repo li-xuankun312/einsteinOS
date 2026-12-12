@@ -890,6 +890,12 @@ func promoteBranch(cloneDir, devRepo, from, to string) error {
 		return err
 	}
 	if err := GitMerge(cloneDir, from, fmt.Sprintf("merge verified %s into %s", from, to)); err != nil {
+		// a conflict is of the two trees, not of the network: the error says so, and which files
+		// (12/12 11:25:31 u4decb4e657's verified tree and the dev branch had both changed
+		// .einsteinOS/verify/uintegration01529aaa82b9/build.sh and pd9efd3692a/build.sh)
+		if files := gitMergeConflicts(cloneDir, from); len(files) > 0 {
+			return &mergeConflictError{From: from, To: to, Files: files}
+		}
 		return err
 	}
 	return devGitPush(cloneDir, devRepo, to, 20)

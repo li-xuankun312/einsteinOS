@@ -1072,6 +1072,9 @@ func (r *devRun) runUnit(unit DevPlanNode, idx, total int) (stdout string, passe
 		if out.Err == nil {
 			break
 		}
+		if errors.Is(out.Err, errMergeConflict) {
+			break // the trees conflict: no retry of the push changes that
+		}
 		if errors.Is(out.Err, errBranchMoved) {
 			r.markAlone(unit.ID)
 			log.Printf("dev_from_theorems: %s unit %s: %v — it runs again, alone (not counted as an attempt)", r.repo, unit.ID, out.Err)
@@ -1083,6 +1086,12 @@ func (r *devRun) runUnit(unit DevPlanNode, idx, total int) (stdout string, passe
 		}
 		log.Printf("dev_from_theorems: %s unit %s %s (try %d/3): %v", r.repo, unit.ID, what, try, out.Err)
 		time.Sleep(20 * time.Second)
+	}
+	if f, ok := mergeConflictFailure(out.Err, r.devRepo); ok {
+		log.Printf(mergeConflictLogFmt, r.repo, unit.ID, out.Err)
+		plan.Fail(unit.ID, f)
+		devPlanSave(r.repo, r.devRepo, r.branch, plan, fmt.Sprintf("plan: unit %s %s", unit.ID, FailMergeConflict))
+		return stdout, false, false
 	}
 	if out.Err != nil {
 		// the code is still in the mirror; this is the network's failure, not the child's

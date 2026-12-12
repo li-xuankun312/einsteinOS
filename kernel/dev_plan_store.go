@@ -612,7 +612,8 @@ func (p *DevPlan) Fail(id string, f DevFailure) int {
 	// toward the fix attempts that split it. 11/07 12:05 unit u5c4a635e52 was split as "too
 	// big for one session (3 fix attempts used)" — all three were
 	// build_toolchain_dependence_unmeasured, each with compile, smoke and launches passing.
-	if gateOutsideUnit(f.Kind) {
+	// nor is a verified tree that would not merge into the dev branch (merge_conflict.go)
+	if gateOutsideUnit(f.Kind) || f.Kind == FailMergeConflict {
 		return p.FixAttempts[id]
 	}
 	return p.BumpFix(id)

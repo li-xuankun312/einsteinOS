@@ -1,0 +1,60 @@
+package kernel
+
+import (
+	"errors"
+	"strings"
+	"testing"
+)
+
+// conflictRemote: a remote whose dev branch einsteinOS/dev-7 and the unit's wip branch both
+// changed the same line of a build script, as 12/12 u8d6745405d (merged) and u4decb4e657 (verified)
+// both changed .einsteinOS/verify/pd9efd3692a/build.sh.
+func conflictRemote(t *testing.T) (bare, clone, wip string) {
+	bare, clone = setupRemote(t)
+	const f = ".einsteinOS/verify/pd9efd3692a/build.sh"
+	wip = "einsteinOS/dev-7-wip-u4decb4e657"
+	git(t, clone, "checkout", "-q", "-b", wip, "origin/einsteinOS/dev-7")
+	write(t, clone, f, "nvcc native_flash_attn.cu -o a\n")
+	write(t, clone, "src/gdn_fused.cu", "own\n")
+	git(t, clone, "add", "-A")
+	git(t, clone, "-c", "user.email=t@t", "-c", "user.name=t", "commit", "-q", "-m", "unit")
+	git(t, clone, "push", "-q", "origin", wip)
+	git(t, clone, "checkout", "-q", "-b", "other", "origin/einsteinOS/dev-7")
+	write(t, clone, f, "nvcc native_flash_attn.cu flash_short.cu -o a\n")
+	git(t, clone, "add", "-A")
+	git(t, clone, "-c", "user.email=t@t", "-c", "user.name=t", "commit", "-q", "-m", "merge verified u8d6745405d")
+	git(t, clone, "push", "-q", "origin", "other:einsteinOS/dev-7")
+	return bare, clone, wip
+}
+
+// 12/12 11:25:31 u4decb4e657's verified tree would not merge into the dev branch, and the error
+// was taken for the network's: the unit was requeued, to be verified again and conflict again.
+func TestAVerifiedTreeThatWouldNotMergeIsAConflictOfItsFilesNotTheNetworks(t *testing.T) {
+	_, clone, wip := conflictRemote(t)
+	err := promoteBranch(clone, "o/baloon", wip, "einsteinOS/dev-7")
+	var mc *mergeConflictError
+	if !errors.As(err, &mc) || !errors.Is(err, errMergeConflict) {
+		t.Fatalf("not a conflict: %v", err)
+	}
+	if strings.Join(mc.Files, " ") != ".einsteinOS/verify/pd9efd3692a/build.sh" || mc.From != wip {
+		t.Errorf("conflict: %+v", mc)
+	}
+	if st := gitLine(clone, "status", "--porcelain"); st != "" {
+		t.Errorf("the clone is left mid-merge: %q", st)
+	}
+	f, ok := mergeConflictFailure(err, "o/baloon")
+	if !ok || f.Kind != FailMergeConflict || f.BaseRef != wip {
+		t.Fatalf("failure: %+v %v", f, ok)
+	}
+	p := &DevPlan{}
+	p.Fail("u4decb4e657", f)
+	if p.FixAttempts["u4decb4e657"] != 0 {
+		t.Errorf("counted against the unit: %d", p.FixAttempts["u4decb4e657"])
+	}
+	if p.ResumeFrom("u4decb4e657").BaseRef != wip {
+		t.Error("the next attempt does not continue from the unit's branch")
+	}
+	if _, ok := mergeConflictFailure(errors.New("push: connection reset"), "o/baloon"); ok {
+		t.Error("a network error taken for a conflict")
+	}
+}
