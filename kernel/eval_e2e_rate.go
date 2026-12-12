@@ -1,0 +1,221 @@
+package kernel
+
+// eval_e2e_rate.go — the end-to-end rate is the kernel's measurement, not a number printed.
+//
+// 11/20 19:42 to 11/21 03:01 the integration's e2e.sh (df250df, cb0950d, cbb5dc6) printed
+// "prefill: … tok/s" and "decode: … tok/s" from a formula: a shared-expert kernel's
+// milliseconds / 8 × (hidden / 2560) × layers / 0.10 for decode, and decode × 30 for prefill.
+// The kernel took them as the port's rates. The rate is now measured on the process that ran
+// the port on the model: the tokens it generated (the ids the run prints, which the
+// correctness gate checks against the model's own implementation) over the time the watcher
+// saw that process running. What the script prints is kept beside it, and judged by nothing.
+
+import (
+	"fmt"
+	"sort"
+	"strings"
+)
+
+// e2eMeasuredLabel: the label of the rate the kernel measures.
+const e2eMeasuredLabel = "end-to-end generated, measured by the kernel"
+
+const (
+	gateE2ERateUnmeasuredFmt = "integration_e2e_unmeasured: the kernel measured no rate of %[1]s: %[2]s; output: %[3]s"
+	e2eRateNoLoaderWhy       = "no process of the workspace ran ported kernels on the weights"
+	e2eRateNoTokensWhy       = "it printed no generated token ids (\"generated: …\")"
+	e2eRateNoTimeWhy         = "the port's loading process was not seen running for any time"
+	// %[1]d the runner's pid, %[2]s its command line, %[3]s the processes that printed ids
+	e2eRateOthersTokensWhy = "the process that ran the port on the model (pid %[1]d, %[2]s) printed no generated token ids (\"generated: …\"); the ids in the output were printed by: %[3]s"
+	// %[1]d pid, %[2]s its executable, %[3]s its command line, %[4]s the lines' kinds
+	e2eTokensByFmt = "pid %[1]d %[2]s (%[3]s): %[4]s"
+)
+
+// e2eRunnerTokens: the prompt and generated ids the runner printed (the probe's out lines of
+// its pid). Without the probe's lines (an older probe log, a test) the run's output is read.
+func e2eRunnerTokens(br EvalBenchRun, perUnit map[string][]string) (prompt, generated []int) {
+	if br.TokensBy == nil {
+		return br.PromptIDs, br.GeneratedIDs
+	}
+	r, ok := e2eRunner(br, perUnit)
+	if !ok {
+		return nil, nil
+	}
+	return e2eTokens(strings.Join(br.TokensBy[r.PID], "\n"))
+}
+
+func e2eRunnerLogits(br EvalBenchRun, perUnit map[string][]string) [][2]float64 {
+	if br.TokensBy == nil {
+		return br.PortLogits
+	}
+	r, ok := e2eRunner(br, perUnit)
+	if !ok {
+		return nil
+	}
+	return e2eLogits(strings.Join(br.TokensBy[r.PID], "\n"))
+}
+
+func e2eRunnerHidden(br EvalBenchRun, perUnit map[string][]string) []HiddenValue {
+	if br.TokensBy == nil {
+		return br.PortHidden
+	}
+	r, ok := e2eRunner(br, perUnit)
+	if !ok {
+		return nil
+	}
+	return e2eHidden(strings.Join(br.TokensBy[r.PID], "\n"))
+}
+
+func e2eRunnerLines(br EvalBenchRun, perUnit map[string][]string) ([][][2]float64, [][]HiddenValue) {
+	if br.TokensBy == nil {
+		return br.PortLogitsBy, br.PortHiddenBy
+	}
+	r, ok := e2eRunner(br, perUnit)
+	if !ok {
+		return nil, nil
+	}
+	out := strings.Join(br.TokensBy[r.PID], "\n")
+	return e2eLogitsAll(out), e2eHiddenAll(out)
+}
+
+// e2eTokenPrinters: the processes that printed token lines, one entry each.
+func e2eTokenPrinters(br EvalBenchRun) string {
+	var pids []int
+	for pid := range br.TokensBy {
+		pids = append(pids, pid)
+	}
+	sort.Ints(pids)
+	exe := map[int]E2ELoader{}
+	for _, l := range br.Loaders {
+		exe[l.PID] = l
+	}
+	var out []string
+	for _, pid := range pids {
+		var kinds []string
+		for _, l := range br.TokensBy[pid] {
+			kinds = append(kinds, strings.TrimSpace(strings.SplitN(l, ":", 2)[0])+":")
+		}
+		out = append(out, fmt.Sprintf(e2eTokensByFmt, pid, exe[pid].Exe, exe[pid].Cmdline, strings.Join(kinds, " ")))
+	}
+	if len(out) == 0 {
+		return "no process"
+	}
+	return strings.Join(out, "; ")
+}
+
+// e2eMeasureRate: the rate of the port's process that ran the model (e2eRunner: it read the
+// weights and launched, itself, a kernel of every unit of perUnit) — the generated tokens over
+// the time it was seen running — or why there is none.
+func e2eMeasureRate(br EvalBenchRun, perUnit map[string][]string) (Metric, string) {
+	r, ok := e2eRunner(br, perUnit)
+	switch {
+	case !ok:
+		return Metric{}, e2eRateNoLoaderWhy
+	case len(br.GeneratedIDs) == 0 && len(br.TokensBy) > 0:
+		return Metric{}, fmt.Sprintf(e2eRateOthersTokensWhy, r.PID, r.Cmdline, e2eTokenPrinters(br))
+	case len(br.GeneratedIDs) == 0:
+		return Metric{}, e2eRateNoTokensWhy
+	}
+	if n, span, _ := e2eTokenSpan(br, r.PID); n > 0 && span > 0 {
+		return Metric{Label: e2eMeasuredLabel, Value: float64(n) / span, Unit: "tok/s", Better: "higher"}, ""
+	}
+	secs := r.Seconds
+	if secs <= 0 {
+		secs = procWatchTick.Seconds() // seen once: it ran for less than one tick
+	}
+	return Metric{Label: e2eMeasuredLabel, Value: float64(len(br.GeneratedIDs)) / secs, Unit: "tok/s", Better: "higher"}, ""
+}
+
+// The rate is measured between the runner's token lines, not over the life of its process.
+// 12/07 05:54:38 the kernel's rate of build/gen_run12 was 0.584 tok/s: its 8 generated tokens
+// over the 13.7 s the process was seen running, the 66.97 GiB of the model it read in that time
+// among them — a measure of the loading more than of the generating.
+
+// e2eTokenKinds: the token lines a runner prints a line of per generated token, in the order
+// they are taken: "logits:" and "hidden:" lines are read the k-th as generated token k's
+// (eval_e2e.go), a "generated:" line as the ids it holds
+var e2eTokenKinds = []string{"logits", "hidden", "generated"}
+
+// e2eTokenSpan: of the kind of token line the runner pid wrote most often with a time (at least
+// two), the tokens generated after its first such line and the seconds from that line to its
+// last, and the kind; 0 when no kind has two lines with times.
+func e2eTokenSpan(br EvalBenchRun, pid int) (tokens int, seconds float64, kind string) {
+	lines, at := br.TokensBy[pid], br.TokensAt[pid]
+	best := 0
+	for _, k := range e2eTokenKinds {
+		var ts []int64
+		var ns []int
+		for i, l := range lines {
+			if i >= len(at) || at[i] <= 0 {
+				continue
+			}
+			head := strings.TrimSpace(strings.SplitN(l, ":", 2)[0])
+			if head != k || !strings.Contains(l, ":") {
+				continue
+			}
+			n := 1
+			if k == "generated" {
+				_, gen := e2eTokens(l)
+				n = len(gen)
+			}
+			ts = append(ts, at[i])
+			ns = append(ns, n)
+		}
+		if len(ts) < 2 || len(ts) <= best {
+			continue
+		}
+		after := 0
+		for _, n := range ns[1:] {
+			after += n
+		}
+		if span := float64(ts[len(ts)-1]-ts[0]) / 1e9; after > 0 && span > 0 {
+			best, tokens, seconds, kind = len(ts), after, span, k
+		}
+	}
+	return tokens, seconds, kind
+}
+
+const (
+	// %[1]d tokens, %[2]s seconds, %[3]s the kind of line, %[4]d lines, %[5]s the process's time
+	e2eRateSpanFmt = "over the %[2]s between the runner's first and last \"%[3]s:\" line (%[4]d lines, %[1]d token(s) generated after the first); its process was seen running %[5]s"
+	// %[1]d tokens, %[2]s seconds, %[3]s how many timed token lines it wrote
+	e2eRateLifeFmt = "over the %[2]s its process was seen running, its loading of the model among them — it wrote %[3]s, fewer than 2 of one kind, so no time between its tokens was measured"
+)
+
+// e2eRateHow: over what time the kernel's rate was measured.
+func e2eRateHow(br EvalBenchRun, perUnit map[string][]string) string {
+	r, ok := e2eRunner(br, perUnit)
+	if !ok {
+		return ""
+	}
+	life := fmt.Sprintf("%.3g s", r.Seconds)
+	if n, span, kind := e2eTokenSpan(br, r.PID); n > 0 {
+		lines := 0
+		for i, l := range br.TokensBy[r.PID] {
+			if i < len(br.TokensAt[r.PID]) && br.TokensAt[r.PID][i] > 0 && strings.TrimSpace(strings.SplitN(l, ":", 2)[0]) == kind {
+				lines++
+			}
+		}
+		return fmt.Sprintf(e2eRateSpanFmt, n, fmt.Sprintf("%.3g s", span), kind, lines, life)
+	}
+	timed := 0
+	for _, t := range br.TokensAt[r.PID] {
+		if t > 0 {
+			timed++
+		}
+	}
+	return fmt.Sprintf(e2eRateLifeFmt, len(br.GeneratedIDs), life, fmt.Sprintf("%d token line(s) with a time", timed))
+}
+
+// e2eRateGate: the run has the kernel's measured rate.
+func e2eRateGate(br EvalBenchRun) (kind, text string) {
+	for _, m := range br.Metrics {
+		if m.Label == e2eMeasuredLabel {
+			return "", ""
+		}
+	}
+	why := br.RateWhy
+	if strings.TrimSpace(why) == "" {
+		why = e2eRateNoLoaderWhy
+	}
+	return "integration_e2e_unmeasured", fmt.Sprintf(gateE2ERateUnmeasuredFmt, br.Bench.File, why, br.Tail)
+}
