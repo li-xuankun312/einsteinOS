@@ -504,7 +504,7 @@ func runUnitVerifyAlone(ws, unitID, gpuUsable string, req UnitRequirements, chan
 		log.Printf("dev_verify: unit %s: %s", unitID, res.GateText)
 		return finish()
 	}
-	env := devVerifyEnvISA(gpuUsable, req.ISAFlags)
+	env := devVerifyEnvISA(gpuUsable, req.ISAFlags) + unitTmpEnv(unitID)
 	// a build of the unit's own workspace whose inputs did not change is not run again
 	// (verify_build_memo.go); the build runs under the probe, which records what it read and wrote
 	memoOn := !freshBuild() && filepath.Base(ws) == "einsteinos_verify_"+unitID
