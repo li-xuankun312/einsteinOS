@@ -22,6 +22,7 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+	"time"
 )
 
 // buildMemo: what a build of the unit read and wrote, and what it gave.
@@ -32,11 +33,15 @@ type buildMemo struct {
 	// DirNames: workspace directory -> its entries' names, as Dirs hashed them — what a directory
 	// listed again has that it did not, or lacks, is said by name
 	DirNames map[string][]string `json:"dir_names,omitempty"`
-	Outputs  []string            `json:"outputs"` // files it wrote that were there after it: "ws:" + relative path, or an absolute path
-	Exit     int                 `json:"exit"`
-	Out      string              `json:"out"`
-	Trace    ProcTrace           `json:"trace"`
-	NoTool   NoToolchainBuild    `json:"no_toolchain"`
+	// DirMade: workspace directory -> the names in it the build made, modified at or after it began
+	// though its trace did not see them written — left out of DirNames, and of the listing it is
+	// compared with
+	DirMade map[string][]string `json:"dir_made,omitempty"`
+	Outputs []string            `json:"outputs"` // files it wrote that were there after it: "ws:" + relative path, or an absolute path
+	Exit    int                 `json:"exit"`
+	Out     string              `json:"out"`
+	Trace   ProcTrace           `json:"trace"`
+	NoTool  NoToolchainBuild    `json:"no_toolchain"`
 }
 
 func buildMemoDir(unitID string) string { return filepath.Join(verifyKeepRoot(), unitID, "memo") }
@@ -130,7 +135,7 @@ func inWS(ws, p string) (string, bool) {
 }
 
 // memoFromBuild records what the build that just ran in ws read and wrote (pl) and gave.
-func memoFromBuild(ws, key string, pl probeLog, exit int, out string, trace ProcTrace, nt NoToolchainBuild) buildMemo {
+func memoFromBuild(ws, key string, pl probeLog, exit int, out string, trace ProcTrace, nt NoToolchainBuild, began time.Time) buildMemo {
 	m := buildMemo{Key: key, Inputs: map[string]string{}, Dirs: map[string]string{}, Exit: exit, Out: out, Trace: trace, NoTool: nt}
 	wrote := map[string]bool{}
 	for p := range pl.Wrote {
@@ -158,14 +163,70 @@ func memoFromBuild(ws, key string, pl probeLog, exit int, out string, trace Proc
 		outs = append(outs, p)
 	}
 	built := builtPaths(outs)
-	m.DirNames = map[string][]string{}
+	m.DirNames, m.DirMade = map[string][]string{}, map[string][]string{}
 	for p := range pl.Listed {
 		if rel, ok := inWS(ws, filepath.Clean(p)); ok {
-			m.Dirs[rel] = dirListingBut(p, built)
-			m.DirNames[rel] = dirNamesBut(p, built)
+			names, made := dirNamesMadeSince(p, built, began)
+			m.Dirs[rel] = hashNames(names)
+			m.DirNames[rel] = names
+			if len(made) > 0 {
+				m.DirMade[rel] = made
+			}
 		}
 	}
 	return m
+}
+
+// dirNamesMadeSince: dirNamesBut of dir, and apart from them the names whose entries were modified
+// at or after began — what the build made there that its trace did not see it write. 12/15 11:06:03
+// ucc74f228b9's build.sh ran again and 13 directories it listed were said to have other entries:
+// src/ [-ilu_embed_codes.bc -ilu_f16_decode_bf16.bc … 19 more], src/prefill/ [-gemm.bc
+// -kernels.bc], tests/ [-dbg_router.bc …] — the bitcode its compiles leave beside their sources,
+// there after the last build and not in the workspace the next verification took.
+func dirNamesMadeSince(dir string, built map[string]bool, began time.Time) (names, made []string) {
+	ents, err := os.ReadDir(dir)
+	if err != nil {
+		return nil, nil
+	}
+	abs, _ := filepath.Abs(dir)
+	for _, e := range ents {
+		if built[filepath.Join(abs, e.Name())] {
+			continue
+		}
+		if !began.IsZero() {
+			if info, err := e.Info(); err == nil && !info.ModTime().Before(began) {
+				made = append(made, e.Name())
+				continue
+			}
+		}
+		names = append(names, e.Name())
+	}
+	sort.Strings(names)
+	sort.Strings(made)
+	return names, made
+}
+
+func hashNames(names []string) string {
+	h := sha256.Sum256([]byte(strings.Join(names, "\x00")))
+	return hex.EncodeToString(h[:])
+}
+
+// without: names with those in drop left out.
+func without(names, drop []string) []string {
+	if len(drop) == 0 {
+		return names
+	}
+	d := map[string]bool{}
+	for _, n := range drop {
+		d[n] = true
+	}
+	var out []string
+	for _, n := range names {
+		if !d[n] {
+			out = append(out, n)
+		}
+	}
+	return out
 }
 
 // dirNamesDiff: the names now has and was lacks ("+name") and was has and now lacks ("-name"), at
@@ -223,10 +284,11 @@ func (m buildMemo) memoChanged(ws, key string) []string {
 	built := builtPaths(outs)
 	for rel, l := range m.Dirs {
 		dir := filepath.Join(ws, filepath.FromSlash(rel))
-		if dirListingBut(dir, built) != l {
+		now := without(dirNamesBut(dir, built), m.DirMade[rel])
+		if hashNames(now) != l {
 			name := rel + "/"
 			if was, ok := m.DirNames[rel]; ok {
-				name += " [" + dirNamesDiff(was, dirNamesBut(dir, built)) + "]"
+				name += " [" + dirNamesDiff(was, now) + "]"
 			}
 			dirs = append(dirs, name)
 		}

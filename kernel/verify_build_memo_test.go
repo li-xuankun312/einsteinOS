@@ -149,7 +149,7 @@ func TestWhatABuildWroteInADirectoryItListedIsNoChangeOfIt(t *testing.T) {
 	pyc := filepath.Join(src, "__pycache__", "a.pyc")
 	os.WriteFile(pyc, []byte("c"), 0o644)
 	pl := probeLog{Read: map[string]bool{filepath.Join(src, "a.cu"): true}, Wrote: map[string]bool{pyc: true}, Listed: map[string]bool{src: true}}
-	m := memoFromBuild(ws, "k", pl, 0, "", ProcTrace{}, NoToolchainBuild{})
+	m := memoFromBuild(ws, "k", pl, 0, "", ProcTrace{}, NoToolchainBuild{}, time.Time{})
 	// the next verification's workspace: the mirror's files, the build's not there
 	os.RemoveAll(filepath.Join(src, "__pycache__"))
 	if c := m.memoChanged(ws, "k"); len(c) != 0 {
@@ -170,10 +170,43 @@ func TestADirectoryWithOtherEntriesSaysWhich(t *testing.T) {
 	os.WriteFile(filepath.Join(src, "a.cu"), []byte("k"), 0o644)
 	os.WriteFile(filepath.Join(src, "old.cu"), []byte("o"), 0o644)
 	pl := probeLog{Read: map[string]bool{filepath.Join(src, "a.cu"): true}, Listed: map[string]bool{src: true}}
-	m := memoFromBuild(ws, "k", pl, 0, "", ProcTrace{}, NoToolchainBuild{})
+	m := memoFromBuild(ws, "k", pl, 0, "", ProcTrace{}, NoToolchainBuild{}, time.Time{})
 	os.Remove(filepath.Join(src, "old.cu"))
 	os.WriteFile(filepath.Join(src, "new.cu"), []byte("n"), 0o644)
 	if c := strings.Join(m.memoChanged(ws, "k"), "; "); !strings.Contains(c, "src/ [+new.cu -old.cu]") {
 		t.Fatalf("%q", c)
+	}
+}
+
+// 12/15 11:06:03 src/ [-ilu_embed_codes.bc … 19 more]: the bitcode a build left beside its sources,
+// unseen by its trace, is no entry the listing compares, there or not.
+func TestWhatABuildMadeUnseenIsNoChangeOfTheDirectory(t *testing.T) {
+	ws := t.TempDir()
+	src := filepath.Join(ws, "src")
+	os.MkdirAll(src, 0o755)
+	a := filepath.Join(src, "a.cu")
+	os.WriteFile(a, []byte("k"), 0o644)
+	old := time.Now().Add(-time.Hour)
+	os.Chtimes(a, old, old)
+	began := time.Now().Add(-time.Minute)
+	// the build's compile left a.bc beside a.cu; the trace saw nothing written
+	os.WriteFile(filepath.Join(src, "a.bc"), []byte("bc"), 0o644)
+	pl := probeLog{Read: map[string]bool{a: true}, Listed: map[string]bool{src: true}}
+	m := memoFromBuild(ws, "k", pl, 0, "", ProcTrace{}, NoToolchainBuild{}, began)
+	if strings.Join(m.DirNames["src"], " ") != "a.cu" || strings.Join(m.DirMade["src"], " ") != "a.bc" {
+		t.Fatalf("names %v made %v", m.DirNames["src"], m.DirMade["src"])
+	}
+	// the next verification's workspace without it, and with it
+	os.Remove(filepath.Join(src, "a.bc"))
+	if c := m.memoChanged(ws, "k"); len(c) != 0 {
+		t.Fatalf("the build's bitcode gone: %v", c)
+	}
+	os.WriteFile(filepath.Join(src, "a.bc"), []byte("bc"), 0o644)
+	if c := m.memoChanged(ws, "k"); len(c) != 0 {
+		t.Fatalf("the build's bitcode there: %v", c)
+	}
+	os.WriteFile(filepath.Join(src, "b.cu"), []byte("new"), 0o644)
+	if c := strings.Join(m.memoChanged(ws, "k"), "; "); !strings.Contains(c, "src/ [+b.cu]") {
+		t.Fatalf("a file a conversation added: %q", c)
 	}
 }

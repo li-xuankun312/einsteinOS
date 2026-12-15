@@ -581,7 +581,7 @@ func runUnitVerifyAlone(ws, unitID, gpuUsable string, req UnitRequirements, chan
 		res.Build.Launches = resolveLaunches(bpl)
 		res.Build.ProbeLoaded = probeLoadedExes(bpl)
 		res.Build.Devices = probeGPUDevices(res.Build.Devices, bpl)
-		m := memoFromBuild(ws, key, bpl, res.BuildExit, res.BuildOut, res.Build, res.NoToolchain)
+		m := memoFromBuild(ws, key, bpl, res.BuildExit, res.BuildOut, res.Build, res.NoToolchain, bstart)
 		res.BuiltNothing = builtNothing(m, build)
 		if len(m.Inputs) > 0 {
 			if serr := saveBuildMemo(unitID, ws, m); serr == nil {
