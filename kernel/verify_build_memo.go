@@ -26,14 +26,17 @@ import (
 
 // buildMemo: what a build of the unit read and wrote, and what it gave.
 type buildMemo struct {
-	Key     string            `json:"key"`     // build.sh's content and the environment
-	Inputs  map[string]string `json:"inputs"`  // workspace file -> sha256
-	Dirs    map[string]string `json:"dirs"`    // workspace directory -> its entries' names, hashed
-	Outputs []string          `json:"outputs"` // files it wrote that were there after it: "ws:" + relative path, or an absolute path
-	Exit    int               `json:"exit"`
-	Out     string            `json:"out"`
-	Trace   ProcTrace         `json:"trace"`
-	NoTool  NoToolchainBuild  `json:"no_toolchain"`
+	Key    string            `json:"key"`    // build.sh's content and the environment
+	Inputs map[string]string `json:"inputs"` // workspace file -> sha256
+	Dirs   map[string]string `json:"dirs"`   // workspace directory -> its entries' names, hashed
+	// DirNames: workspace directory -> its entries' names, as Dirs hashed them — what a directory
+	// listed again has that it did not, or lacks, is said by name
+	DirNames map[string][]string `json:"dir_names,omitempty"`
+	Outputs  []string            `json:"outputs"` // files it wrote that were there after it: "ws:" + relative path, or an absolute path
+	Exit     int                 `json:"exit"`
+	Out      string              `json:"out"`
+	Trace    ProcTrace           `json:"trace"`
+	NoTool   NoToolchainBuild    `json:"no_toolchain"`
 }
 
 func buildMemoDir(unitID string) string { return filepath.Join(verifyKeepRoot(), unitID, "memo") }
@@ -76,6 +79,23 @@ func builtPaths(paths []string) map[string]bool {
 		}
 	}
 	return out
+}
+
+// dirNamesBut: the names dirListingBut hashes.
+func dirNamesBut(dir string, built map[string]bool) []string {
+	ents, err := os.ReadDir(dir)
+	if err != nil {
+		return nil
+	}
+	abs, _ := filepath.Abs(dir)
+	var names []string
+	for _, e := range ents {
+		if !built[filepath.Join(abs, e.Name())] {
+			names = append(names, e.Name())
+		}
+	}
+	sort.Strings(names)
+	return names
 }
 
 // dirListingBut: dirListing of dir with the names whose paths are in built left out.
@@ -138,13 +158,45 @@ func memoFromBuild(ws, key string, pl probeLog, exit int, out string, trace Proc
 		outs = append(outs, p)
 	}
 	built := builtPaths(outs)
+	m.DirNames = map[string][]string{}
 	for p := range pl.Listed {
 		if rel, ok := inWS(ws, filepath.Clean(p)); ok {
 			m.Dirs[rel] = dirListingBut(p, built)
+			m.DirNames[rel] = dirNamesBut(p, built)
 		}
 	}
 	return m
 }
+
+// dirNamesDiff: the names now has and was lacks ("+name") and was has and now lacks ("-name"), at
+// most dirNamesShown. 12/15 09:32, 09:42 and 09:52 uf9f69c2c43's build.sh ran again for 6m20s each
+// time, none of the files it read changed and 13 directories it listed (src/ src/prefill/ tests/ …)
+// said to have other entries, with nothing saying which.
+func dirNamesDiff(was, now []string) string {
+	in := map[string]bool{}
+	for _, n := range was {
+		in[n] = true
+	}
+	var d []string
+	seen := map[string]bool{}
+	for _, n := range now {
+		seen[n] = true
+		if !in[n] {
+			d = append(d, "+"+n)
+		}
+	}
+	for _, n := range was {
+		if !seen[n] {
+			d = append(d, "-"+n)
+		}
+	}
+	if len(d) > dirNamesShown {
+		d = append(d[:dirNamesShown], fmt.Sprintf("… %d more", len(d)-dirNamesShown))
+	}
+	return strings.Join(d, " ")
+}
+
+const dirNamesShown = 4
 
 // memoChanged: what of ws, as the build would see it, is not what the memo's build saw — at
 // most memoChangedMax of each kind, with how many there are; none when it is the same.
@@ -170,8 +222,13 @@ func (m buildMemo) memoChanged(ws, key string) []string {
 	}
 	built := builtPaths(outs)
 	for rel, l := range m.Dirs {
-		if dirListingBut(filepath.Join(ws, filepath.FromSlash(rel)), built) != l {
-			dirs = append(dirs, rel+"/")
+		dir := filepath.Join(ws, filepath.FromSlash(rel))
+		if dirListingBut(dir, built) != l {
+			name := rel + "/"
+			if was, ok := m.DirNames[rel]; ok {
+				name += " [" + dirNamesDiff(was, dirNamesBut(dir, built)) + "]"
+			}
+			dirs = append(dirs, name)
 		}
 	}
 	sort.Strings(files)

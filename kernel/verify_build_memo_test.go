@@ -160,3 +160,20 @@ func TestWhatABuildWroteInADirectoryItListedIsNoChangeOfIt(t *testing.T) {
 		t.Fatalf("a file a conversation added was not seen: %q", c)
 	}
 }
+
+// 12/15 09:32 to 09:52 uf9f69c2c43's build ran again each time, 13 listed directories said to have
+// other entries and none named: the entries gained and lost are said.
+func TestADirectoryWithOtherEntriesSaysWhich(t *testing.T) {
+	ws := t.TempDir()
+	src := filepath.Join(ws, "src")
+	os.MkdirAll(src, 0o755)
+	os.WriteFile(filepath.Join(src, "a.cu"), []byte("k"), 0o644)
+	os.WriteFile(filepath.Join(src, "old.cu"), []byte("o"), 0o644)
+	pl := probeLog{Read: map[string]bool{filepath.Join(src, "a.cu"): true}, Listed: map[string]bool{src: true}}
+	m := memoFromBuild(ws, "k", pl, 0, "", ProcTrace{}, NoToolchainBuild{})
+	os.Remove(filepath.Join(src, "old.cu"))
+	os.WriteFile(filepath.Join(src, "new.cu"), []byte("n"), 0o644)
+	if c := strings.Join(m.memoChanged(ws, "k"), "; "); !strings.Contains(c, "src/ [+new.cu -old.cu]") {
+		t.Fatalf("%q", c)
+	}
+}
