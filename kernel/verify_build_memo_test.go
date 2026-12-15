@@ -210,3 +210,27 @@ func TestWhatABuildMadeUnseenIsNoChangeOfTheDirectory(t *testing.T) {
 		t.Fatalf("a file a conversation added: %q", c)
 	}
 }
+
+// 12/15 13:10:32 the bitcode was in src/ when the 13:08:33 build began and gone at the next
+// verification: names of kinds the build read none of in a directory are no change of it.
+func TestBitcodeThereBeforeTheBuildIsNoChangeOfTheDirectory(t *testing.T) {
+	ws := t.TempDir()
+	src := filepath.Join(ws, "src")
+	os.MkdirAll(src, 0o755)
+	a := filepath.Join(src, "a.cu")
+	os.WriteFile(a, []byte("k"), 0o644)
+	os.WriteFile(filepath.Join(src, "ilu_embed_codes.bc"), []byte("bc"), 0o644)
+	old := time.Now().Add(-time.Hour)
+	os.Chtimes(a, old, old)
+	os.Chtimes(filepath.Join(src, "ilu_embed_codes.bc"), old, old)
+	pl := probeLog{Read: map[string]bool{a: true}, Listed: map[string]bool{src: true}}
+	m := memoFromBuild(ws, "k", pl, 0, "", ProcTrace{}, NoToolchainBuild{}, time.Now())
+	os.Remove(filepath.Join(src, "ilu_embed_codes.bc"))
+	if c := m.memoChanged(ws, "k"); len(c) != 0 {
+		t.Fatalf("the bitcode gone: %v", c)
+	}
+	os.WriteFile(filepath.Join(src, "b.cu"), []byte("new"), 0o644)
+	if c := strings.Join(m.memoChanged(ws, "k"), "; "); !strings.Contains(c, "src/ [+b.cu]") {
+		t.Fatalf("a .cu added is seen: %q", c)
+	}
+}

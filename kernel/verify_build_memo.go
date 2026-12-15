@@ -19,6 +19,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"path"
 	"path/filepath"
 	"sort"
 	"strings"
@@ -37,11 +38,14 @@ type buildMemo struct {
 	// though its trace did not see them written — left out of DirNames, and of the listing it is
 	// compared with
 	DirMade map[string][]string `json:"dir_made,omitempty"`
-	Outputs []string            `json:"outputs"` // files it wrote that were there after it: "ws:" + relative path, or an absolute path
-	Exit    int                 `json:"exit"`
-	Out     string              `json:"out"`
-	Trace   ProcTrace           `json:"trace"`
-	NoTool  NoToolchainBuild    `json:"no_toolchain"`
+	// DirKinds: workspace directory -> the extensions of the files the build read in it; its
+	// listing is compared among the names of those kinds alone
+	DirKinds map[string][]string `json:"dir_kinds,omitempty"`
+	Outputs  []string            `json:"outputs"` // files it wrote that were there after it: "ws:" + relative path, or an absolute path
+	Exit     int                 `json:"exit"`
+	Out      string              `json:"out"`
+	Trace    ProcTrace           `json:"trace"`
+	NoTool   NoToolchainBuild    `json:"no_toolchain"`
 }
 
 func buildMemoDir(unitID string) string { return filepath.Join(verifyKeepRoot(), unitID, "memo") }
@@ -163,10 +167,25 @@ func memoFromBuild(ws, key string, pl probeLog, exit int, out string, trace Proc
 		outs = append(outs, p)
 	}
 	built := builtPaths(outs)
-	m.DirNames, m.DirMade = map[string][]string{}, map[string][]string{}
+	m.DirNames, m.DirMade, m.DirKinds = map[string][]string{}, map[string][]string{}, map[string][]string{}
+	kinds := map[string]map[string]bool{}
+	for rel := range m.Inputs {
+		d := path.Dir(rel)
+		if kinds[d] == nil {
+			kinds[d] = map[string]bool{}
+		}
+		kinds[d][path.Ext(rel)] = true
+	}
 	for p := range pl.Listed {
 		if rel, ok := inWS(ws, filepath.Clean(p)); ok {
 			names, made := dirNamesMadeSince(p, built, began)
+			if k := kinds[rel]; len(k) > 0 {
+				for e := range k {
+					m.DirKinds[rel] = append(m.DirKinds[rel], e)
+				}
+				sort.Strings(m.DirKinds[rel])
+				names = ofKinds(names, m.DirKinds[rel])
+			}
 			m.Dirs[rel] = hashNames(names)
 			m.DirNames[rel] = names
 			if len(made) > 0 {
@@ -209,6 +228,26 @@ func dirNamesMadeSince(dir string, built map[string]bool, began time.Time) (name
 func hashNames(names []string) string {
 	h := sha256.Sum256([]byte(strings.Join(names, "\x00")))
 	return hex.EncodeToString(h[:])
+}
+
+// ofKinds: the names whose extension is one of kinds. A directory the build listed is compared among
+// the names of the kinds of files it read there: 12/15 13:10:32, after its 13:08:33 build,
+// ucc74f228b9's build.sh ran again, 13 directories it listed said to have other entries — src/
+// [-ilu_embed_codes.bc … 19 more], src/prefill/ [-gemm.bc -kernels.bc], tests/ [-dbg_router.bc …]
+// — the bitcode there when the build began and gone when the next verification took the
+// workspace, where the build read .cu, .cpp and .h files in those directories and no .bc.
+func ofKinds(names, kinds []string) []string {
+	k := map[string]bool{}
+	for _, e := range kinds {
+		k[e] = true
+	}
+	var out []string
+	for _, n := range names {
+		if k[path.Ext(n)] {
+			out = append(out, n)
+		}
+	}
+	return out
 }
 
 // without: names with those in drop left out.
@@ -285,6 +324,9 @@ func (m buildMemo) memoChanged(ws, key string) []string {
 	for rel, l := range m.Dirs {
 		dir := filepath.Join(ws, filepath.FromSlash(rel))
 		now := without(dirNamesBut(dir, built), m.DirMade[rel])
+		if k := m.DirKinds[rel]; len(k) > 0 {
+			now = ofKinds(now, k)
+		}
 		if hashNames(now) != l {
 			name := rel + "/"
 			if was, ok := m.DirNames[rel]; ok {
