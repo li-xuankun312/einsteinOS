@@ -37,7 +37,7 @@ func leanNormalize(s string) string {
 }
 
 // leanDecl is one declaration of a Lean file.
-type leanDecl struct{ Kind, Name, Text string }
+type leanDecl struct{ Kind, Name, Text, How string }
 
 // leanDecls splits a Lean file into its declarations, each to the next one's start.
 func leanDecls(src string) []leanDecl {
@@ -54,14 +54,72 @@ func leanDecls(src string) []leanDecl {
 	return out
 }
 
-// leanCopied returns the declarations of lean whose normalized text occurs in the theory.
+// leanCopied returns the declarations of lean whose normalized text occurs in the theory, and
+// those that are a theory declaration under another name or a theory theorem's statement with a
+// proof of the unit's (leanCopiedHow says which).
 func leanCopied(lean, theory string) []leanDecl {
 	th := leanNormalize(theory)
+	keys := leanTheoryKeys(theory)
 	var out []leanDecl
 	for _, d := range leanDecls(lean) {
 		n := leanNormalize(d.Text)
 		if len(n) >= leanCopyMinLen && strings.Contains(th, n) {
 			out = append(out, d)
+			continue
+		}
+		k := leanDeclKey(d)
+		if len(k) < leanCopyMinLen {
+			continue
+		}
+		if name, ok := keys[k]; ok {
+			d.How = leanCopiedHowFor(d, name)
+			out = append(out, d)
+		}
+	}
+	return out
+}
+
+const (
+	// %[1]s the theory's name for it
+	leanCopiedRenamedFmt = " — the theory's %[1]s under another name"
+	leanCopiedStatement  = " — the theory's statement and proof, with steps that only name a hypothesis again"
+)
+
+func leanCopiedHowFor(d leanDecl, theoryName string) string {
+	if theoryName != d.Name {
+		return fmt.Sprintf(leanCopiedRenamedFmt, theoryName)
+	}
+	return leanCopiedStatement
+}
+
+// leanDeclKey: what makes a declaration the one it is, its own name aside — its whole text. 12/15 14:58
+// u08cb27e0ae's tail_addr_lt was the theory's statement with `by omega` written as
+// `by have h := hs; omega`, and its QsaBlockSelect.lean gave the theory's takeQuota another name
+// ("`takeQuota` -> per_thread_tie_quota"); lean_copied, comparing whole texts, passed them, and
+// the review at 15:03 found "theory copies cosmetically rewritten to evade the lean_copied gate".
+func leanDeclKey(d leanDecl) string {
+	n := leanNormalize(d.Text)
+	if d.Name != "" {
+		n = strings.Replace(n, " "+d.Name+" ", " _ ", 1)
+		n = strings.Replace(n, " "+d.Name+":", " _:", 1)
+		if strings.HasSuffix(n, " "+d.Name) {
+			n = strings.TrimSuffix(n, d.Name) + "_"
+		}
+	}
+	if d.Kind == "lemma" {
+		n = "theorem" + strings.TrimPrefix(n, "lemma")
+	}
+	return n
+}
+
+// leanTheoryKeys: the key of each declaration the theory's Lean holds, with its name.
+func leanTheoryKeys(theory string) map[string]string {
+	out := map[string]string{}
+	for _, d := range leanDecls(theory) {
+		if k := leanDeclKey(d); len(k) >= leanCopyMinLen {
+			if _, had := out[k]; !had {
+				out[k] = d.Name
+			}
 		}
 	}
 	return out
@@ -87,7 +145,7 @@ func unitLeanCopied(ws string, changed []string) []string {
 			continue
 		}
 		for _, d := range leanCopied(string(b), string(th)) {
-			out = append(out, fmt.Sprintf("%s: %s %s", f, d.Kind, d.Name))
+			out = append(out, fmt.Sprintf("%s: %s %s%s", f, d.Kind, d.Name, d.How))
 		}
 	}
 	return out

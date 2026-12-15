@@ -65,3 +65,28 @@ func TestAUnitWhoseLeanIsTheTheorysDoesNotPass(t *testing.T) {
 		t.Fatalf("own proof: gate %q %q", r.Gate, r.GateText)
 	}
 }
+
+// 12/15 14:58 u08cb27e0ae passed lean_copied with the theory's tail_addr_lt written
+// `by have h := hs; omega` and the theory's takeQuota under another name; the review found theory
+// copies cosmetically rewritten.
+func TestATheoryDeclarationPaddedOrRenamedIsACopy(t *testing.T) {
+	theory := "theorem tail_addr_lt (s d : Nat) (hs : s < 3) (hd : d < 128) : s * 128 + d < 3 * 128 := by omega\n\n" +
+		"def takeQuota (budget before eq : Nat) : Nat := min eq (budget - before)\n"
+	lean := "theorem tail_addr_lt (s d : Nat) (hs : s < 3) (hd : d < 128) : s * 128 + d < 3 * 128 := by\n  have h := hs; omega\n\n" +
+		"def per_thread_tie_quota (budget before eq : Nat) : Nat := min eq (budget - before)\n"
+	got := leanCopied(lean, theory)
+	var renamed *leanDecl
+	for i := range got {
+		if got[i].Name == "per_thread_tie_quota" {
+			renamed = &got[i]
+		}
+	}
+	if renamed == nil || renamed.How != " — the theory's takeQuota under another name" {
+		t.Fatalf("%+v", got)
+	}
+	// a proof of the unit's own way is its own
+	own := "theorem tail_addr_lt (s d : Nat) (hs : s < 3) (hd : d < 128) : s * 128 + d < 3 * 128 := by\n  calc s * 128 + d < s * 128 + 128 := by omega\n    _ ≤ 3 * 128 := by omega\n"
+	if got := leanCopied(own, theory); len(got) != 0 {
+		t.Fatalf("own proof: %+v", got)
+	}
+}
