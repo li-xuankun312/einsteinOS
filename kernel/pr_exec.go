@@ -1288,6 +1288,8 @@ func dev_review_unit_inner(pid int64, repo, branch string, unitNum, totalUnits i
 		c.WriteString(fmt.Sprintf("  %s = %s\n", k, v))
 	}
 	c.WriteString(reviewMeasuredFact)
+	// whether the kernel had Axle check the unit's Lean in the content under review (lean_accepted.go)
+	c.WriteString(leanAcceptedBlock(mirror, unit.Files))
 	if tbl := Proofs.Table(SpecTheorems(unit.Theory)); tbl != "" {
 		c.WriteString("[PROOF STATUS]\n" + tbl)
 	}

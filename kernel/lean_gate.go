@@ -14,6 +14,7 @@ import (
 	"regexp"
 	"sort"
 	"strings"
+	"time"
 )
 
 const (
@@ -83,6 +84,8 @@ func leanGate(ws string, changed []string) (kind, text string) {
 				why = "Axle's answer was not a verification result: " + tailText(resp, 300)
 			}
 			unchecked = append(unchecked, fmt.Sprintf(gateLeanUncheckedFmt, f, why))
+		case ok:
+			noteLeanAccepted(text, time.Now()) // lean_accepted.go
 		case !ok:
 			// every error Axle answered, each on its own line: 11/17 dev_unit_8 was told only the
 			// first of a file's errors and found the next one at the next verification
