@@ -41,11 +41,14 @@ type buildMemo struct {
 	// DirKinds: workspace directory -> the extensions of the files the build read in it; its
 	// listing is compared among the names of those kinds alone
 	DirKinds map[string][]string `json:"dir_kinds,omitempty"`
-	Outputs  []string            `json:"outputs"` // files it wrote that were there after it: "ws:" + relative path, or an absolute path
-	Exit     int                 `json:"exit"`
-	Out      string              `json:"out"`
-	Trace    ProcTrace           `json:"trace"`
-	NoTool   NoToolchainBuild    `json:"no_toolchain"`
+	// Outside: what the build wrote outside the workspace and its TMPDIR (outsideWrites), for a
+	// verification that reuses the build
+	Outside []string         `json:"outside,omitempty"`
+	Outputs []string         `json:"outputs"` // files it wrote that were there after it: "ws:" + relative path, or an absolute path
+	Exit    int              `json:"exit"`
+	Out     string           `json:"out"`
+	Trace   ProcTrace        `json:"trace"`
+	NoTool  NoToolchainBuild `json:"no_toolchain"`
 }
 
 func buildMemoDir(unitID string) string { return filepath.Join(verifyKeepRoot(), unitID, "memo") }

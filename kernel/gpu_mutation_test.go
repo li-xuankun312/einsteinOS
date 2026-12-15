@@ -247,3 +247,32 @@ func TestEachCopyBuildsWithATmpdirOfItsOwn(t *testing.T) {
 		t.Fatalf("each copy built from its own source: unchecked %v inconclusive %v", unchecked, inconclusive)
 	}
 }
+
+// 12/15 16:37 to 16:45 p7a60e039c0's copies wrote /tmp/baloon_unit_p150f_build/ alike, failing
+// beside each other: what a build writes outside the workspace and TMPDIR is found, and copies
+// built one at a time are each tested on what they built.
+func TestCopiesWritingOutsideThemselvesAreBuiltOneAtATime(t *testing.T) {
+	realRunner(t)
+	unit := "p7a60e039c0"
+	ws := t.TempDir()
+	out := t.TempDir() // a fixed path outside the workspace, as /tmp/baloon_unit_p150f_build
+	pl := probeLog{Wrote: map[string]bool{
+		filepath.Join(ws, "build", "x"):        true,
+		filepath.Join(unitTmpDir(unit), "a.o"): true,
+		filepath.Join(out, "hdr_check.cpp"):    true,
+		"/dev/null":                            true,
+	}}
+	if got := outsideWrites(ws, unit, pl); len(got) != 1 || got[0] != filepath.Join(out, "hdr_check.cpp") {
+		t.Fatalf("%v", got)
+	}
+	build, test := devVerifyScripts(unit)
+	// the build leaves its "binary" at the fixed path; the test reads it there
+	write(t, ws, build, "cp src/k.cu "+out+"/bin.cu")
+	write(t, ws, test, "grep -q 'body skipped' "+out+"/bin.cu && exit 1; exit 0")
+	write(t, ws, "src/k.cu", "__global__ void a(float* o) {\n o[0]=1;\n}\n__global__ void b(float* o) {\n o[0]=2;\n}\n")
+	files := map[string][]string{"a": {"src/k.cu"}, "b": {"src/k.cu"}}
+	unchecked, inconclusive, mt := resultUncheckedOneAtATime(ws, build, test, "", files, time.Minute, time.Minute)
+	if len(unchecked) != 0 || len(inconclusive) != 0 || mt.copies != 2 || mt.parallel != 1 {
+		t.Fatalf("unchecked %v inconclusive %v %+v", unchecked, inconclusive, mt)
+	}
+}

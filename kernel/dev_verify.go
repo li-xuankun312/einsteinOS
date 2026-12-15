@@ -303,9 +303,12 @@ func gateLogText(r VerifyResult) string {
 type VerifyResult struct {
 	// BuiltNothing: why build.sh built nothing (builtNothing), for the test stage to judge
 	BuiltNothing string `json:"-"`
-	Compile      string // pass | fail | missing
-	Smoke        string // pass | fail | skipped | missing
-	BuildExit    int
+	// OutsideWrites: files the build wrote outside the workspace and its TMPDIR — what copies of the
+	// workspace built at the same time write to alike (gpu_mutation.go)
+	OutsideWrites []string `json:"-"`
+	Compile       string   // pass | fail | missing
+	Smoke         string   // pass | fail | skipped | missing
+	BuildExit     int
 	// BuildReused: build.sh was not run — the unit's last build read what this one would
 	// (verify_build_memo.go) and its record and outputs were put back
 	BuildReused bool `json:"build_reused,omitempty"`
@@ -523,6 +526,7 @@ func runUnitVerifyAlone(ws, unitID, gpuUsable string, req UnitRequirements, chan
 				return finish()
 			}
 			res.BuiltNothing = builtNothing(m, build)
+			res.OutsideWrites = m.Outside // the build reused: what it wrote outside, as kept
 			res.Compile = "pass"
 			undefinedLinkPassed(unitID, changed, time.Now())
 			return runUnitTestStage(ws, unitID, gpuUsable, req, changed, buildTimeout, testTimeout, env, build, test, res, start)
@@ -583,6 +587,8 @@ func runUnitVerifyAlone(ws, unitID, gpuUsable string, req UnitRequirements, chan
 		res.Build.Devices = probeGPUDevices(res.Build.Devices, bpl)
 		m := memoFromBuild(ws, key, bpl, res.BuildExit, res.BuildOut, res.Build, res.NoToolchain, bstart)
 		res.BuiltNothing = builtNothing(m, build)
+		res.OutsideWrites = outsideWrites(ws, unitID, bpl)
+		m.Outside = res.OutsideWrites
 		if len(m.Inputs) > 0 {
 			if serr := saveBuildMemo(unitID, ws, m); serr == nil {
 				log.Printf(buildMemoSavedFmt, unitID, build, len(m.Inputs), len(m.Dirs), len(m.Outputs))
@@ -719,7 +725,14 @@ func runUnitTestStage(ws, unitID, gpuUsable string, req UnitRequirements, change
 				log.Printf(mutationReusedFmt, unitID, prev.at.Format("15:04:05"))
 			} else {
 				var mt mutationTimes
-				unchecked, inconclusive, mt = resultUncheckedTimed(ws, build, test, env, files, buildTimeout, testTimeout)
+				if len(res.OutsideWrites) > 0 {
+					// copies that write the same paths outside themselves: one at a time, each
+					// tested as soon as it is built (gpu_mutation.go)
+					log.Printf(mutationOneAtATimeFmt, unitID, len(res.OutsideWrites), shortList(res.OutsideWrites, 3))
+					unchecked, inconclusive, mt = resultUncheckedOneAtATime(ws, build, test, env, files, buildTimeout, testTimeout)
+				} else {
+					unchecked, inconclusive, mt = resultUncheckedTimed(ws, build, test, env, files, buildTimeout, testTimeout)
+				}
 				if mt.copies > 0 {
 					log.Printf(mutationTimesFmt, unitID, test, mt.copies, mt.parallel, mt.build.Round(time.Second), mt.test.Round(time.Second))
 				}

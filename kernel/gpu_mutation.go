@@ -379,3 +379,52 @@ func copyTmpEnv(dir string) string {
 	}
 	return fmt.Sprintf("export TMPDIR=%q; ", d)
 }
+
+// %[1]s the unit, %[2]d paths, %[3]s some of them
+const mutationOneAtATimeFmt = "dev_verify: unit %[1]s: its build wrote %[2]d file(s) outside the workspace and its TMPDIR (%[3]s) — its copies are built one at a time, each tested as soon as it is built"
+
+// outsideWrites: the files the build wrote (pl) outside the workspace and the unit's TMPDIR, /dev and
+// /proc aside. 12/15 16:37:59 and 16:41:31 copies of p7a60e039c0 failed their builds beside each
+// other at /tmp/baloon_unit_p150f_build/hdr_check.cpp — a path p150f8257d5's build.sh, which its
+// build runs, writes whatever TMPDIR is — and were built again alone; that build also links its
+// tests there (/tmp/baloon_unit_p150f_build/test_k54_rt_port).
+func outsideWrites(ws, unitID string, pl probeLog) []string {
+	tmp := unitTmpDir(unitID)
+	var out []string
+	for p := range pl.Wrote {
+		c := filepath.Clean(p)
+		if _, in := inWS(ws, c); in {
+			continue
+		}
+		if tmp != "" && (c == tmp || strings.HasPrefix(c, tmp+string(filepath.Separator))) {
+			continue
+		}
+		if strings.HasPrefix(c, "/dev/") || strings.HasPrefix(c, "/proc/") {
+			continue
+		}
+		out = append(out, c)
+	}
+	sort.Strings(out)
+	return out
+}
+
+// resultUncheckedOneAtATime: resultUncheckedTimed for each kernel alone, one after another — each
+// copy built and tested before the next is built, so what a copy wrote outside itself is its own
+// when its test runs.
+func resultUncheckedOneAtATime(ws, build, test, env string, files map[string][]string, buildTimeout, testTimeout time.Duration) (unchecked, inconclusive []string, mt mutationTimes) {
+	names := make([]string, 0, len(files))
+	for k := range files {
+		names = append(names, k)
+	}
+	sort.Strings(names)
+	for _, k := range names {
+		u, inc, t := resultUncheckedTimed(ws, build, test, env, map[string][]string{k: files[k]}, buildTimeout, testTimeout)
+		unchecked = append(unchecked, u...)
+		inconclusive = append(inconclusive, inc...)
+		mt.copies += t.copies
+		mt.build += t.build
+		mt.test += t.test
+	}
+	mt.parallel = 1
+	return unchecked, inconclusive, mt
+}
