@@ -417,6 +417,12 @@ func resultUncheckedOneAtATime(ws, build, test, env string, files map[string][]s
 		names = append(names, k)
 	}
 	sort.Strings(names)
+	// the same kernels resultUncheckedTimed takes, at most mutationMaxKernels: 12/15 from 17:37:15
+	// p7a60e039c0's copies were built one at a time, a seventh (doorbell_publish_kernel) at 17:58:27
+	// and on, each kernel given to resultUncheckedTimed alone and its limit taken one by one
+	if len(names) > mutationMaxKernels {
+		names = names[:mutationMaxKernels]
+	}
 	for _, k := range names {
 		u, inc, t := resultUncheckedTimed(ws, build, test, env, map[string][]string{k: files[k]}, buildTimeout, testTimeout)
 		unchecked = append(unchecked, u...)

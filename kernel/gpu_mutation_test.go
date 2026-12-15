@@ -276,3 +276,24 @@ func TestCopiesWritingOutsideThemselvesAreBuiltOneAtATime(t *testing.T) {
 		t.Fatalf("unchecked %v inconclusive %v %+v", unchecked, inconclusive, mt)
 	}
 }
+
+// 12/15 17:58:27 a seventh copy of p7a60e039c0 was built one at a time: the limit holds.
+func TestCopiesOneAtATimeAreAtMostTheLimit(t *testing.T) {
+	realRunner(t)
+	ws := t.TempDir()
+	build, test := devVerifyScripts("p7a60e039c0")
+	write(t, ws, build, "true")
+	write(t, ws, test, "exit 1")
+	var src strings.Builder
+	files := map[string][]string{}
+	for i := 0; i < mutationMaxKernels+3; i++ {
+		k := fmt.Sprintf("k%02d", i)
+		fmt.Fprintf(&src, "__global__ void %s(float* o) {\n o[0]=1;\n}\n", k)
+		files[k] = []string{"src/k.cu"}
+	}
+	write(t, ws, "src/k.cu", src.String())
+	_, _, mt := resultUncheckedOneAtATime(ws, build, test, "", files, time.Minute, time.Minute)
+	if mt.copies != mutationMaxKernels {
+		t.Fatalf("copies %d, limit %d", mt.copies, mutationMaxKernels)
+	}
+}
