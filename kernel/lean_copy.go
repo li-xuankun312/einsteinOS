@@ -92,13 +92,31 @@ func leanCopiedHowFor(d leanDecl, theoryName string) string {
 	return leanCopiedStatement
 }
 
-// leanDeclKey: what makes a declaration the one it is, its own name aside — its whole text. 12/15 14:58
+// leanProofStart: where a theorem's proof begins in its normalized text — the first " := ".
+var leanProofStart = regexp.MustCompile(` := `)
+
+// leanNoOpHave: a proof step that names a hypothesis or a variable again and does nothing else,
+// `have h := hs;` — 12/15 14:58 u08cb27e0ae's tail_addr_lt and tail_addr_inj were the theory's,
+// `by omega` written `by have h := hs; omega` and `by have hd1 := hd; omega`.
+var leanNoOpHave = regexp.MustCompile(`\bhave\s+[A-Za-z_][A-Za-z0-9_']*\s*:=\s*[A-Za-z_][A-Za-z0-9_']*\s*(;|\s)`)
+
+// leanDeclKey: what makes a declaration the one it is, its own name aside — a theorem's (or
+// lemma's) statement and its proof without steps that only name a hypothesis again, any other
+// declaration's whole text. 12/15 14:58
 // u08cb27e0ae's tail_addr_lt was the theory's statement with `by omega` written as
 // `by have h := hs; omega`, and its QsaBlockSelect.lean gave the theory's takeQuota another name
 // ("`takeQuota` -> per_thread_tie_quota"); lean_copied, comparing whole texts, passed them, and
 // the review at 15:03 found "theory copies cosmetically rewritten to evade the lean_copied gate".
 func leanDeclKey(d leanDecl) string {
 	n := leanNormalize(d.Text)
+	if d.Kind == "theorem" || d.Kind == "lemma" {
+		if loc := leanProofStart.FindStringIndex(n); loc != nil {
+			// the proof without steps that only name a hypothesis again — a proof of the unit's
+			// own way stays its own (TestTheUnitsOwnProofIsNotACopy)
+			n = n[:loc[1]] + strings.TrimSpace(leanNoOpHave.ReplaceAllString(n[loc[1]:], " "))
+			n = leanSpace.ReplaceAllString(n, " ")
+		}
+	}
 	if d.Name != "" {
 		n = strings.Replace(n, " "+d.Name+" ", " _ ", 1)
 		n = strings.Replace(n, " "+d.Name+":", " _:", 1)

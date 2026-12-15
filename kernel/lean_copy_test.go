@@ -75,14 +75,14 @@ func TestATheoryDeclarationPaddedOrRenamedIsACopy(t *testing.T) {
 	lean := "theorem tail_addr_lt (s d : Nat) (hs : s < 3) (hd : d < 128) : s * 128 + d < 3 * 128 := by\n  have h := hs; omega\n\n" +
 		"def per_thread_tie_quota (budget before eq : Nat) : Nat := min eq (budget - before)\n"
 	got := leanCopied(lean, theory)
-	var renamed *leanDecl
-	for i := range got {
-		if got[i].Name == "per_thread_tie_quota" {
-			renamed = &got[i]
-		}
-	}
-	if renamed == nil || renamed.How != " — the theory's takeQuota under another name" {
+	if len(got) != 2 {
 		t.Fatalf("%+v", got)
+	}
+	if got[0].Name != "tail_addr_lt" || !strings.Contains(got[0].How, "steps that only name a hypothesis again") {
+		t.Fatalf("%+v", got[0])
+	}
+	if got[1].Name != "per_thread_tie_quota" || got[1].How != " — the theory's takeQuota under another name" {
+		t.Fatalf("%+v", got[1])
 	}
 	// a proof of the unit's own way is its own
 	own := "theorem tail_addr_lt (s d : Nat) (hs : s < 3) (hd : d < 128) : s * 128 + d < 3 * 128 := by\n  calc s * 128 + d < s * 128 + 128 := by omega\n    _ ≤ 3 * 128 := by omega\n"
