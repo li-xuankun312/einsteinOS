@@ -555,6 +555,9 @@ func runUnitVerifyAlone(ws, unitID, gpuUsable string, req UnitRequirements, chan
 		errs := compileErrorLines(out, compileErrorLinesMax)
 		if errs != "" {
 			errs += undefinedRefNearFor(ws, unitID, out) + undefinedPassedNear(unitID, out) + multipleDefNear(ws, out) + cmdlineMacroNear(ws, build, out) + undeclaredNear(ws, out) + undeclaredOnceWritten(unitID, out)
+			if blog != "" {
+				errs += undefinedLinkInputs(ws, out, readProbeLog(blog)) // link_inputs.go
+			}
 		}
 		if errs != "" && !strings.Contains(res.BuildOut, errs) {
 			res.BuildOut = fmt.Sprintf(compileErrorsFmt, strings.Count(errs, "\n"), errs) + res.BuildOut

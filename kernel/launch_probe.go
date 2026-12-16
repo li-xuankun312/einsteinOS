@@ -110,11 +110,15 @@ type probeLog struct {
 	// Read, Wrote, Listed: with EINSTEINOS_PROBE_FILES=1, the files the processes opened to
 	// read and to write and the directories they listed (verify_build_memo.go)
 	Read, Wrote, Listed map[string]bool
+	// ReadBy, WroteBy: the same reads and writes by process — which process read a source and
+	// which wrote the object compiled from it (link_inputs.go)
+	ReadBy  map[string][]int
+	WroteBy map[int][]string
 }
 
 // readProbeLog parses the probe's log file; a missing file is an empty log.
 func readProbeLog(path string) probeLog {
-	pl := probeLog{Loaded: map[int]string{}, Out: map[int][]string{}, OutAt: map[int][]int64{}, Code: map[int][]string{}, Read: map[string]bool{}, Wrote: map[string]bool{}, Listed: map[string]bool{}}
+	pl := probeLog{Loaded: map[int]string{}, Out: map[int][]string{}, OutAt: map[int][]int64{}, Code: map[int][]string{}, Read: map[string]bool{}, Wrote: map[string]bool{}, Listed: map[string]bool{}, ReadBy: map[string][]int{}, WroteBy: map[int][]string{}}
 	f, err := os.Open(path)
 	if err != nil {
 		return pl
@@ -134,11 +138,16 @@ func readProbeLog(path string) probeLog {
 		}
 		if o := strings.SplitN(sc.Text(), "\t", 3); len(o) == 3 && (o[0] == "rd" || o[0] == "wr" || o[0] == "dir") {
 			p := filepath.Clean(o[2])
+			pid, _ := strconv.Atoi(o[1])
 			switch o[0] {
 			case "rd":
 				pl.Read[p] = true
+				if pl.ReadBy[p] == nil || pl.ReadBy[p][len(pl.ReadBy[p])-1] != pid {
+					pl.ReadBy[p] = append(pl.ReadBy[p], pid)
+				}
 			case "wr":
 				pl.Wrote[p] = true
+				pl.WroteBy[pid] = append(pl.WroteBy[pid], p)
 			default:
 				pl.Listed[p] = true
 			}
