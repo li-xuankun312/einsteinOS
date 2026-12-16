@@ -86,6 +86,9 @@ func PRStepCount(pid int64) (total, done int) {
 	return len(prSteps[pid]), prCursor[pid]
 }
 
+// %[1]s/%[2]s the reference, %[3]s the commit, %[4]d its index
+const refBindEmptyTheoryFmt = "%[1]s/%[2]s %[3]s (index %[4]d): its theory came back empty — not theorized, the cursor not moved"
+
 func PRRunNext(pid int64) (string, error) {
 	// a run its conversations cannot start stops the whole pipeline (pr_halt.go)
 	if err := prHaltedErr(pid); err != nil {
@@ -375,7 +378,15 @@ func ref_bind_at(pid int64, owner, repo string, startIdx int) (string, error) {
 		log.Printf("ref_bind: %v", err)
 		return "", err
 	}
-	ref_theorize(pid, owner, repo, theoryCommit.SHA, "", len(theoryFiles), theoryCommit.Message)
+	// a commit whose theorizing answered nothing is not theorized: the step fails, the cursor
+	// stays (ref_init.go refTheorizeEmptyFmt)
+	if th := ref_theorize(pid, owner, repo, theoryCommit.SHA, "", len(theoryFiles), theoryCommit.Message); strings.TrimSpace(th) == "" {
+		err := fmt.Errorf(refBindEmptyTheoryFmt, owner, repo, short_sha(theoryCommit.SHA), theoryIdx)
+		log.Printf("ref_bind: %v", err)
+		// its dev step has no theory to work from: the pipeline stops here (pr_halt.go)
+		prHalt(pid, err.Error())
+		return "", err
+	}
 
 	// completeness gate: a theory that covers a fraction of its source is not
 	// "theorized". Blocking here is deliberate — see theory_coverage.go.

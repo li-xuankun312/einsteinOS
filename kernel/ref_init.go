@@ -401,6 +401,14 @@ func ref_clone_is_notfound(owner, name string) bool {
 	return err != nil
 }
 
+// %[1]s/%[2]s the reference, %[3]s the commit, %[4]d heavy files
+const refTheorizeEmptyFmt = "ref_theorize: %[1]s/%[2]s %[3]s: the theorizing of its %[4]d heavy file(s) answered nothing — no theory stored"
+
+// heavyAnsweredNothing: heavy files were given to be theorized and nothing came back.
+func heavyAnsweredNothing(nHeavy int, result string) bool {
+	return nHeavy > 0 && strings.TrimSpace(result) == ""
+}
+
 func ref_theorize(parent int64, owner, name, sha, diff string, nfiles int, msg string) string {
 	files, err := RefTreeAt(owner, name, sha)
 	if err != nil {
@@ -431,6 +439,16 @@ func ref_theorize(parent int64, owner, name, sha, diff string, nfiles int, msg s
 		result = ref_split_with(parent, owner, name, sha, heavy, task, 0, planned)
 	} else if len(heavy) > 0 {
 		result = ref_theorize_leaf(parent, owner, name, sha, heavy, task)
+	}
+
+	// heavy files whose theorizing answered nothing: no theory of the commit — the light files'
+	// listing alone is not stored as one. 12/15 22:52:55 eProsima/Fast-DDS cd99adeb2963's
+	// theorize conversation answered "API 400 Invalid authorization", 0 messages, and the
+	// listing of its 18 light files was stored as its theory (1304 bytes), the commit counted
+	// theorized and 0 modules planned from it
+	if heavyAnsweredNothing(len(heavy), result) {
+		log.Printf(refTheorizeEmptyFmt, owner, name, short_sha(sha), len(heavy))
+		return ""
 	}
 
 	// step 4: light files → kernel appends listing, no child needed
