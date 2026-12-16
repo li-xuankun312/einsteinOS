@@ -25,6 +25,9 @@ type unitResult struct {
 	passed, requeue bool
 }
 
+// %[1]s the unit, %[2]s what its last conversation said
+const devSilentHaltFmt = "the conversations of unit %[1]s did not start — what the last said: %[2]s"
+
 // nextUnitIndices: the units still to run, in the order nextUnitIndex takes them — units not
 // reopened first, then reopened ones, then the integration unit.
 func nextUnitIndices(plan *DevPlan, leaves []DevPlanNode) []int {
@@ -269,6 +272,8 @@ func (r *devRun) afterUnit(res unitResult) (error, bool) {
 			truncStr(plan.LastFailure[unit.ID].Text, 1500))
 		log.Printf("dev_from_theorems: %s %s", repo, truncStr(strings.ReplaceAll(msg, "\n", " | "), 700))
 		PRFeedbackAdd(pid, "- dev_from_theorems: "+msg)
+		// what keeps its conversations from starting keeps every later step's (pr_halt.go)
+		prHalt(pid, fmt.Sprintf(devSilentHaltFmt, unit.ID, truncStr(plan.LastFailure[unit.ID].Text, 200)))
 		return fmt.Errorf("dev_from_theorems: %s", msg), false
 	}
 	if requeue {

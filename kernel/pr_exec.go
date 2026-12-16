@@ -87,6 +87,10 @@ func PRStepCount(pid int64) (total, done int) {
 }
 
 func PRRunNext(pid int64) (string, error) {
+	// a run its conversations cannot start stops the whole pipeline (pr_halt.go)
+	if err := prHaltedErr(pid); err != nil {
+		return "", err
+	}
 	step := PRCurrentStep(pid)
 	if step == nil {
 		return "", fmt.Errorf("pid %d: no more steps", pid)
