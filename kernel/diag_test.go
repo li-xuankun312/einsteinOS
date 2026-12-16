@@ -1,6 +1,7 @@
 package kernel
 
 import (
+	"encoding/json"
 	"regexp"
 	"strings"
 	"testing"
@@ -61,5 +62,20 @@ func TestDiagCapKeepsWholeCharacters(t *testing.T) {
 	got := capHeadTail(s, 1000, 1000)
 	if strings.ToValidUTF8(got, "\uFFFD") != got {
 		t.Fatal("a character was cut")
+	}
+}
+
+// 12/16 01:27:05 e7684a11's diag kept no account: the account and the model sent are kept.
+func TestAnExitsRecordSaysItsAccountAndTheModelSent(t *testing.T) {
+	r := NewDiagRequest("claude-sonnet-4-6", "medium", "writeback", "p")
+	r.Org, r.SentModel = "302664fb-e3e5-4b5e-8dcb-5d15d05bf6eb", "claude-opus-4-6"
+	b, err := json.Marshal(r)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, w := range []string{`"org":"302664fb-e3e5-4b5e-8dcb-5d15d05bf6eb"`, `"sent_model":"claude-opus-4-6"`} {
+		if !strings.Contains(string(b), w) {
+			t.Fatalf("lacks %s: %s", w, b)
+		}
 	}
 }

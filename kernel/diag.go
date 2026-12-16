@@ -27,8 +27,14 @@ type DiagRequest struct {
 	Effort      string `json:"effort"`
 	Kind        string `json:"kind"` // what was sent: "new conversation", "continue", "writeback"
 	PromptBytes int    `json:"prompt_bytes"`
-	PromptSHA   string `json:"prompt_sha256"`
-	Prompt      string `json:"prompt"` // its head and tail when long
+	// Org: the account the conversation's requests went to when it exited, and SentModel the model
+	// the request carried (Model is the run's) — 12/16 01:27:05 e7684a11's 404 "This conversation
+	// could not be found" was kept with "model": "claude-sonnet-4-6" and no account, the
+	// conversation started at 22:44:49 in 2e4d1343 and at 22:44:50 in 302664fb
+	Org       string `json:"org,omitempty"`
+	SentModel string `json:"sent_model,omitempty"`
+	PromptSHA string `json:"prompt_sha256"`
+	Prompt    string `json:"prompt"` // its head and tail when long
 }
 
 // DiagRecord is one abnormal exit.

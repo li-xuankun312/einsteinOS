@@ -775,8 +775,11 @@ func (m *Model) completionLoop(ctx context.Context, convID string, webReq *Compl
 			modelName, effort := m.modelName, m.effort
 			m.mu.Unlock()
 			kind := exitDiagKind(webReq.CreateConversationParams != nil, st.consecutiveContinues)
+			dreq := kernel.NewDiagRequest(modelName, effort, kind, webReq.Prompt)
+			_, dreq.Org, _ = m.client.account(st.convID)
+			dreq.SentModel = webReq.Model
 			diag = startExitDiag(exitDiagRecord(childRole, st.convID, exitCodeStr(code), st.rounds, st.totalTools,
-				st.consecutiveContinues, text, kernel.NewDiagRequest(modelName, effort, kind, webReq.Prompt)))
+				st.consecutiveContinues, text, dreq))
 		}
 		log.Printf("claudeweb: do_exit(%s) rounds=%d tools=%d continues=%d conv=%s%s%s",
 			exitCodeStr(code), st.rounds, st.totalTools, st.consecutiveContinues, truncate(st.convID, 8), diagSuffix(diag), kernel.RefusedHereSummary(st.convID))
