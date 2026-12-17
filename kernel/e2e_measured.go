@@ -47,6 +47,14 @@ type e2eMeasure struct {
 	Rate float64 `json:",omitempty"`
 	// RateLife: the seconds Rate was measured over its runner's life (EvalBenchRun.RateLife)
 	RateLife float64 `json:",omitempty"`
+	// NoRunner: no process of the run was its runner — none launched a kernel of every unit the
+	// model's forward uses (e2eRunner) — so no kernel it launched counts; LaunchedBy: each kernel
+	// its processes launched, with the executable that launched it. 12/16 22:08:50
+	// build/generate_model launched k_attn, k_gemv and twelve more and kernels of 6 of 23 units,
+	// and the rows naming them were refused as the run having "launched 0 distinct kernel(s)",
+	// beside integration_e2e_not_port listing the 14 it launched
+	NoRunner   bool              `json:",omitempty"`
+	LaunchedBy map[string]string `json:",omitempty"`
 }
 
 var (
@@ -67,6 +75,21 @@ func noteE2EMeasure(unitID string, br EvalBenchRun, judged bool, at time.Time) {
 	kernels := br.Kernels
 	if br.TokensBy != nil {
 		kernels = br.RunnerKernels
+		if len(br.RunnerKernels) == 0 && len(br.Kernels) > 0 {
+			m.NoRunner, m.LaunchedBy = true, map[string]string{}
+			for _, l := range br.Loaders {
+				for _, k := range l.PortKernels {
+					if b := symbolBase(k); m.LaunchedBy[b] == "" {
+						m.LaunchedBy[b] = e2eExeName(l.Exe)
+					}
+				}
+			}
+			for _, k := range br.Kernels {
+				if b := symbolBase(k); m.LaunchedBy[b] == "" {
+					m.LaunchedBy[b] = "a process of the run"
+				}
+			}
+		}
 	}
 	for _, k := range kernels {
 		m.Kernels[symbolBase(k)] = true
@@ -229,6 +252,9 @@ const (
 	// %[1]s the kernel, %[2]s when the run was measured, %[3]d the kernels it launched
 	e2eRowNotRunFmt      = " (no end-to-end run of the unit has been measured since the kernel started, so nothing measured whether its runner launches %[1]s)"
 	e2eRowNotLaunchedFmt = " (the end-to-end run measured at %[2]s launched %[3]d distinct kernel(s), %[1]s not among them)"
+	// %[1]s the kernel, %[2]s the run's time, %[3]s what launched the kernel in it
+	e2eRowNoRunnerLaunchedFmt = " (in the end-to-end run measured at %[2]s %[3]s launched %[1]s, but the run had no runner — no process of it launched a kernel of every unit the model's forward uses, as its direction line says — so no kernel it launched counts)"
+	e2eRowNoRunnerFmt         = " (the end-to-end run measured at %[2]s had no runner — no process of it launched a kernel of every unit the model's forward uses — and no process of it launched %[1]s)"
 	// %[1]s the module, %[2]s the modules the judge measured
 	e2eRowNoModuleFmt = " (the judge measured no module %[1]s of the implementation; it measured %[2]s)"
 	// %[1]s the module's name, %[2]s the run's time
@@ -262,6 +288,12 @@ func e2eRowVerdictOf(unitID, module, kernel string) (bool, string) {
 		return false, fmt.Sprintf(e2eRowNotRunFmt, kernel)
 	}
 	at := m.At.Format("15:04:05")
+	if m.NoRunner {
+		if by := m.LaunchedBy[symbolBase(kernel)]; by != "" {
+			return false, fmt.Sprintf(e2eRowNoRunnerLaunchedFmt, kernel, at, by)
+		}
+		return false, fmt.Sprintf(e2eRowNoRunnerFmt, kernel, at)
+	}
 	if !m.Kernels[symbolBase(kernel)] {
 		return false, fmt.Sprintf(e2eRowNotLaunchedFmt, kernel, at, len(m.Kernels))
 	}
@@ -485,4 +517,15 @@ func e2eRowStale(m e2eMeasure) string {
 func e2eOwnByTokens(unitID, kernel string) bool {
 	m, ok := e2eMeasureOf(unitID)
 	return ok && m.TokensAgree && m.Kernels[symbolBase(kernel)]
+}
+
+// e2eExeName: an executable of the run as its text names it — under a verification's
+// workspace, the path in the workspace (build/generate_model), else the file's name.
+func e2eExeName(exe string) string {
+	if i := strings.Index(exe, "/einsteinos_verify_"); i >= 0 {
+		if j := strings.Index(exe[i+1:], "/"); j >= 0 {
+			return exe[i+1+j+1:]
+		}
+	}
+	return filepath.Base(exe)
 }

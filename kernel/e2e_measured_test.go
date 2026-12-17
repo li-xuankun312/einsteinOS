@@ -366,3 +366,51 @@ func TestTheEvaluationsRunIsKeptForTheUnit(t *testing.T) {
 		t.Fatalf("%+v", m)
 	}
 }
+
+// 12/16 22:08:50 build/generate_model launched k_attn and thirteen more, and kernels of 6 of the
+// 23 units the model's forward uses, so it was not the run's runner: the rows naming k_attn were
+// refused as the run having "launched 0 distinct kernel(s)", while integration_e2e_not_port
+// listed the 14 it launched. A run with no runner says so, and who launched the kernel.
+func TestARunWithNoRunnerSaysSoAndWhoLaunchedTheKernel(t *testing.T) {
+	oldDir := e2eMeasureDir
+	dir := t.TempDir()
+	e2eMeasureDir = func() string { return dir }
+	t.Cleanup(func() {
+		e2eMeasureMu.Lock()
+		delete(e2eMeasureBy, "unr")
+		e2eMeasureMu.Unlock()
+		e2eMeasureDir = oldDir
+	})
+	br := EvalBenchRun{
+		Kernels:  []string{"k_attn", "k_gemv", "router_top10_kernel"},
+		TokensBy: map[int][]string{}, // the probe ran; no process printed the tokens the runner prints
+		Loaders: []E2ELoader{{PID: 57020, Exe: "/tmp/einsteinos_verify_uintegratione5509707730d/build/generate_model", Port: true, Built: true, Weights: 1045,
+			PortKernels: []string{"k_attn", "k_gemv"}}},
+	}
+	at := time.Date(2026, 12, 16, 22, 8, 50, 0, time.Local)
+	noteE2EMeasure("unr", br, false, at)
+	m, ok := e2eMeasureOf("unr")
+	if !ok || !m.NoRunner || m.LaunchedBy["k_attn"] != "build/generate_model" || m.LaunchedBy["router_top10_kernel"] != "a process of the run" {
+		t.Fatalf("%+v", m)
+	}
+	ok, why := e2eRowVerdict("unr", "self_attn.v_proj.weight", "k_attn")
+	if ok || !strings.Contains(why, "build/generate_model launched k_attn, but the run had no runner") || strings.Contains(why, "launched 0 distinct") {
+		t.Fatalf("k_attn: %v %q", ok, why)
+	}
+	if ok, why := e2eRowVerdict("unr", "linear_attn.norm.weight", "k_gdn_norm_gate"); ok || !strings.Contains(why, "had no runner") || !strings.Contains(why, "no process of it launched k_gdn_norm_gate") {
+		t.Fatalf("k_gdn_norm_gate: %v %q", ok, why)
+	}
+	// kept across a restart
+	e2eMeasureMu.Lock()
+	delete(e2eMeasureBy, "unr")
+	e2eMeasureMu.Unlock()
+	if m, ok := e2eMeasureOf("unr"); !ok || !m.NoRunner || m.LaunchedBy["k_gemv"] != "build/generate_model" {
+		t.Fatalf("read back: %v %+v", ok, m)
+	}
+	// a run whose runner launched the kernels is judged as before
+	br.RunnerKernels = []string{"k_attn", "k_gemv"}
+	noteE2EMeasure("unr", br, false, at.Add(time.Minute))
+	if m, _ := e2eMeasureOf("unr"); m.NoRunner || !m.Kernels["k_attn"] {
+		t.Fatalf("with a runner: %+v", m)
+	}
+}
