@@ -1,0 +1,361 @@
+package kernel
+
+// undeclared_ident.go — where a name the compiler calls undeclared is written.
+//
+// 11/25 22:50:31 tests/k39_integration/router_top10_parity.cu:44 failed with "use of undeclared
+// identifier 'ix_router_top10_wave'", the file having put in `#include "ix_router_top10_wave.cu"`
+// 67 lines before. Nothing the conversation was given said where that name is written or that a
+// #if stands over it.
+
+import (
+	"bufio"
+	"fmt"
+	"os"
+	"path/filepath"
+	"regexp"
+	"sort"
+	"strconv"
+	"strings"
+)
+
+var (
+	// a name used and not declared, or a type named and not declared: 12/07 09:31:07
+	// src/driver/q35_gdn.cu:1:29 failed with "unknown type name 'GdnState'", and nothing was
+	// looked up for it
+	undeclaredRe = regexp.MustCompile(`error: (?:use of undeclared identifier|unknown type name) '([A-Za-z_][A-Za-z0-9_]*)'`)
+	ifOpenRe     = regexp.MustCompile(`^\s*#\s*(if|ifdef|ifndef)\b\s*(.*)$`)
+	ifElseRe     = regexp.MustCompile(`^\s*#\s*(else|elif)\b\s*(.*)$`)
+	ifEndRe      = regexp.MustCompile(`^\s*#\s*endif\b`)
+)
+
+const (
+	undeclaredNamesMax = 6 // names given at most
+	undeclaredDefsMax  = 4 // places given for one name at most
+	undeclaredScanMax  = 1 << 20
+	// %[1]s the places
+	undeclaredNearFmt = "[WHERE THE NAMES THE COMPILER CALLS UNDECLARED ARE WRITTEN — measured from the workspace's sources]\n%[1]s"
+	// %[1]s the name
+	undeclaredHeadFmt = "  %[1]s:\n"
+	// %[1]s the file, %[2]d the line, %[3]s the line
+	undeclaredDefFmt = "    %[1]s:%[2]d: %[3]s\n"
+	// %[1]s the conditions
+	undeclaredUnderFmt = "      under %[1]s\n"
+	// %[1]d the line it is written at, %[2]d the line the compiler calls it undeclared at
+	undeclaredAfterFmt = "      line %[1]d of the same file comes after line %[2]d, where the compiler calls it undeclared\n"
+	// %[1]s the name
+	undeclaredNoneFmt = "    no source of the workspace writes %[1]s outside a comment\n"
+	// a place that declares the name: a type is written before it, or it is declared as no
+	// function is (typedDecl)
+	undeclaredDeclaresFmt = "      it is declared there, not used\n"
+	// %[1]d the places
+	undeclaredNoDeclFmt = "    none of the %[1]d place(s) the workspace writes it declares it: each uses it\n"
+)
+
+// undeclaredNames: the names the output's errors call undeclared, each once.
+func undeclaredNames(out string) []string {
+	var names []string
+	seen := map[string]bool{}
+	for _, m := range undeclaredRe.FindAllStringSubmatch(out, -1) {
+		if !seen[m[1]] {
+			seen[m[1]] = true
+			names = append(names, m[1])
+		}
+	}
+	return names
+}
+
+// identDef: a place a name is written, with the #if conditions standing over it.
+type identDef struct {
+	file  string
+	n     int
+	text  string
+	under []string
+	// declares: a type is written before the name on its line, or the line declares it as no
+	// function is declared
+	declares bool
+}
+
+// declaresOnLine: whether the line writes a type before name — a definition or a prototype of a
+// function — and not a call to it.
+func declaresOnLine(code, name string) bool {
+	if typedDecl(code, name) {
+		return true
+	}
+	for _, loc := range nameWrittenRe(name).FindAllStringIndex(code, -1) {
+		m := strings.TrimSpace(code[loc[0]:loc[1]])
+		switch {
+		case strings.HasSuffix(m, "("):
+			if hostDefinitionHead(code[:loc[0]]) {
+				return true
+			}
+		case strings.HasPrefix(m, "#"), strings.HasPrefix(m, "struct"), strings.HasPrefix(m, "class"), strings.HasPrefix(m, "union"),
+			strings.HasPrefix(m, "enum"), strings.HasPrefix(m, "using"), strings.HasPrefix(m, "typedef"), strings.HasPrefix(m, "{"), strings.HasPrefix(m, ","):
+			return true
+		}
+	}
+	return false
+}
+
+// defsOfName: the lines of the workspace's sources that write name followed by "(", outside //
+// comments, each with the #if, #ifdef and #ifndef conditions open at that line.
+//
+// A name is written too where it is declared as no function is: a macro, a type, an alias, a
+// variable or constant given a type, an enumerator given a value. 12/07 09:47:40 the compile
+// failed on `constexpr int GDN_AB = 2 * GDN_HV;` and the text said no source of the workspace
+// writes GDN_HV, a constant, which a line `constexpr int GDN_HV = 32;` would not have changed:
+// only "GDN_HV(" was looked for.
+func defsOfName(ws, name string) []identDef {
+	re := nameWrittenRe(name)
+	var out []identDef
+	_ = filepath.Walk(ws, func(p string, fi os.FileInfo, err error) error {
+		if err != nil {
+			return nil
+		}
+		if fi.IsDir() {
+			if fi.Name() == ".git" {
+				return filepath.SkipDir
+			}
+			return nil
+		}
+		ext := strings.ToLower(filepath.Ext(p))
+		if !stubHeaderExts[ext] && ext != ".cu" && ext != ".cpp" && ext != ".cc" && ext != ".c" {
+			return nil
+		}
+		if fi.Size() > undeclaredScanMax {
+			return nil
+		}
+		f, err := os.Open(p)
+		if err != nil {
+			return nil
+		}
+		defer f.Close()
+		rel, _ := filepath.Rel(ws, p)
+		rel = filepath.ToSlash(rel)
+		var open []string
+		sc := bufio.NewScanner(f)
+		sc.Buffer(make([]byte, 64<<10), 1<<20)
+		for n := 1; sc.Scan(); n++ {
+			l := sc.Text()
+			if m := ifOpenRe.FindStringSubmatch(l); m != nil {
+				open = append(open, strings.TrimSpace(m[1]+" "+m[2]))
+				continue
+			}
+			if m := ifElseRe.FindStringSubmatch(l); m != nil {
+				if len(open) > 0 {
+					open[len(open)-1] = strings.TrimSpace(m[1] + " " + m[2])
+				}
+				continue
+			}
+			if ifEndRe.MatchString(l) {
+				if len(open) > 0 {
+					open = open[:len(open)-1]
+				}
+				continue
+			}
+			code := l
+			if i := strings.Index(code, "//"); i >= 0 {
+				code = code[:i]
+			}
+			if !(re.MatchString(code) || typedDecl(code, name)) || strings.Contains(code, "#include") {
+				continue
+			}
+			d := identDef{file: rel, n: n, text: strings.TrimSpace(l), declares: declaresOnLine(code, name)}
+			d.under = append(d.under, open...)
+			out = append(out, d)
+		}
+		return nil
+	})
+	sort.Slice(out, func(i, j int) bool {
+		if out[i].declares != out[j].declares {
+			return out[i].declares // the places declaring it first
+		}
+		if len(out[i].under) != len(out[j].under) {
+			return len(out[i].under) < len(out[j].under) // the ones no #if stands over first
+		}
+		if out[i].file != out[j].file {
+			return out[i].file < out[j].file
+		}
+		return out[i].n < out[j].n
+	})
+	return out
+}
+
+// undeclaredNear: for each name the compiler calls undeclared, where the workspace writes it and
+// what #if stands over it.
+//
+// A name written in the same file as the error, after the line the compiler calls it
+// undeclared at, is said to come after it: 12/07 10:34:41 include/baloon/q35_gdn.hpp:15 failed on
+// GDN_HV in `constexpr int GDN_AB = 2 * GDN_HV;`, and the text gave q35_gdn.hpp:30 as where
+// GDN_HV is written, without saying that line 30 comes after line 15.
+func undeclaredNear(ws, out string) string {
+	names := undeclaredNames(out)
+	if len(names) == 0 {
+		return ""
+	}
+	uses := undeclaredUses(out)
+	var b strings.Builder
+	for i, name := range names {
+		if i == undeclaredNamesMax {
+			break
+		}
+		b.WriteString(fmt.Sprintf(undeclaredHeadFmt, name))
+		defs := defsOfName(ws, name)
+		if len(defs) == 0 {
+			b.WriteString(fmt.Sprintf(undeclaredNoneFmt, name))
+			continue
+		}
+		if !defs[0].declares {
+			b.WriteString(fmt.Sprintf(undeclaredNoDeclFmt, len(defs)))
+		}
+		for j, d := range defs {
+			if j == undeclaredDefsMax {
+				break
+			}
+			b.WriteString(fmt.Sprintf(undeclaredDefFmt, d.file, d.n, truncStr(d.text, 160)))
+			if at, ok := uses[name]; ok && d.n > at.line && (at.file == d.file || strings.HasSuffix(at.file, "/"+d.file)) {
+				b.WriteString(fmt.Sprintf(undeclaredAfterFmt, d.n, at.line))
+			}
+			if len(d.under) > 0 {
+				b.WriteString(fmt.Sprintf(undeclaredUnderFmt, strings.Join(d.under, ", then ")))
+			}
+			if d.declares {
+				b.WriteString(undeclaredDeclaresFmt)
+			}
+		}
+	}
+	return fmt.Sprintf(undeclaredNearFmt, b.String())
+}
+
+// nameWrittenRe: a line that calls or defines name as a function, or declares it as a macro, a
+// type, an alias or an enumerator given a value; a variable or constant given a type is
+// typedDecl's.
+func nameWrittenRe(name string) *regexp.Regexp {
+	n := regexp.QuoteMeta(name)
+	return regexp.MustCompile(`\b` + n + `\s*\(` +
+		`|#\s*define\s+` + n + `\b` +
+		`|\b(?:struct|class|union|enum(?:\s+class)?)\s+` + n + `\b` +
+		`|\busing\s+` + n + `\s*=` +
+		`|\btypedef\b.*\b` + n + `\s*;` +
+		`|^\s*` + n + `\s*=[^=]` +
+		`|[{,]\s*` + n + `\s*=[^=]`)
+}
+
+// typedPrefixRe: what stands before a declared name — a type, maybe qualified, maybe a pointer
+// or a reference, with no "=" or "(" before it ("2 * GDN_HV" is a use, not a declaration)
+var typedPrefixRe = regexp.MustCompile(`^[^=(]*[A-Za-z_][A-Za-z0-9_:<>,]*(?:\s+|\s*[*&]+\s*)$`)
+
+// typedDecl: the line declares name as a variable or constant of a type.
+func typedDecl(code, name string) bool {
+	re := regexp.MustCompile(`\b` + regexp.QuoteMeta(name) + `\s*(?:=[^=]|\{|;|\[)`)
+	for _, m := range re.FindAllStringIndex(code, -1) {
+		pre := code[:m[0]]
+		if !typedPrefixRe.MatchString(pre) {
+			continue
+		}
+		words := strings.Fields(strings.NewReplacer("*", " ", "&", " ").Replace(pre))
+		if len(words) > 0 && notATypeWord[words[len(words)-1]] {
+			continue
+		}
+		return true
+	}
+	return false
+}
+
+// notATypeWord: words a name follows in a use, not a declaration ("return GDN_HV;").
+var notATypeWord = map[string]bool{"return": true, "case": true, "throw": true, "else": true, "do": true,
+	"goto": true, "co_return": true, "co_yield": true, "sizeof": true, "delete": true, "new": true, "typeid": true}
+
+// A name the compiler calls undeclared may have been written in a file of the mirror when the
+// unit's conversations began, and taken out since. 12/07 09:31:07 src/driver/q35_gdn.cu failed
+// on GdnState, GDN_QKV, GDN_HV, GDN_S and more, the gdn part's conversations having rewritten the
+// file — 250 of its lines taken out, 108 put in — and no text said where those names had been
+// written before the rewrite, or by whose command they went.
+
+const (
+	// %[1]s the places
+	undeclaredOnceFmt = "[WHERE THE NAMES THE COMPILER CALLS UNDECLARED WERE WRITTEN WHEN THE UNIT'S CONVERSATIONS BEGAN, AND ARE NO LONGER — measured from the unit's mirror]\n%[1]s"
+	// %[1]s the file, %[2]d the line, %[3]s the line, %[4]s who changed the file since
+	undeclaredOnceDefFmt = "    %[1]s:%[2]d: %[3]s — changed since by %[4]s\n"
+)
+
+// undeclaredOnceWritten: for each name the compiler calls undeclared, the lines of the files the
+// unit's mirror held when its conversations began that wrote it and that the file holds no more.
+func undeclaredOnceWritten(unitID, out string) string {
+	names := undeclaredNames(out)
+	if len(names) == 0 {
+		return ""
+	}
+	mirrorUnitsMu.Lock()
+	u := mirrorUnits[unitID]
+	mirrorUnitsMu.Unlock()
+	if u == nil {
+		return ""
+	}
+	u.mu.Lock()
+	defer u.mu.Unlock()
+	var files []string
+	for f := range u.start {
+		files = append(files, f)
+	}
+	sort.Strings(files)
+	var b strings.Builder
+	for i, name := range names {
+		if i == undeclaredNamesMax {
+			break
+		}
+		re := nameWrittenRe(name)
+		var lines []string
+		for _, f := range files {
+			now := map[string]bool{}
+			if cur, err := os.ReadFile(filepath.Join(u.dir, filepath.FromSlash(f))); err == nil {
+				for _, l := range strings.Split(string(cur), "\n") {
+					now[strings.TrimSpace(l)] = true
+				}
+			}
+			for n, l := range strings.Split(string(u.start[f]), "\n") {
+				code := l
+				if j := strings.Index(code, "//"); j >= 0 {
+					code = code[:j]
+				}
+				if !(re.MatchString(code) || typedDecl(code, name)) || strings.Contains(code, "#include") || now[strings.TrimSpace(l)] {
+					continue
+				}
+				if len(lines) < undeclaredDefsMax {
+					lines = append(lines, fmt.Sprintf(undeclaredOnceDefFmt, f, n+1, truncStr(strings.TrimSpace(l), 160), u.changedBy(f)))
+				}
+			}
+		}
+		if len(lines) > 0 {
+			b.WriteString(fmt.Sprintf(undeclaredHeadFmt, name))
+			b.WriteString(strings.Join(lines, ""))
+		}
+	}
+	if b.Len() == 0 {
+		return ""
+	}
+	return fmt.Sprintf(undeclaredOnceFmt, b.String())
+}
+
+// undeclaredUseRe: an error line calling a name undeclared, with its file and line.
+var undeclaredUseRe = regexp.MustCompile(`(?m)^\s*(\S+?):(\d+):\d+: error: (?:use of undeclared identifier|unknown type name) '([A-Za-z_][A-Za-z0-9_]*)'`)
+
+type undeclaredUse struct {
+	file string
+	line int
+}
+
+// undeclaredUses: for each name, the file and line of the first error calling it undeclared.
+func undeclaredUses(out string) map[string]undeclaredUse {
+	uses := map[string]undeclaredUse{}
+	for _, m := range undeclaredUseRe.FindAllStringSubmatch(out, -1) {
+		if _, ok := uses[m[3]]; ok {
+			continue
+		}
+		n, err := strconv.Atoi(m[2])
+		if err != nil {
+			continue
+		}
+		uses[m[3]] = undeclaredUse{filepath.ToSlash(m[1]), n}
+	}
+	return uses
+}
