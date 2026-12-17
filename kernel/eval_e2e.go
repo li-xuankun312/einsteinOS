@@ -35,7 +35,15 @@ const (
 func devE2EScript(unitID string) string { return ".einsteinOS/verify/" + unitID + "/e2e.sh" }
 
 // evalRunE2E runs the unit's e2e.sh in ws on the model.
-func evalRunE2E(ws, unitID string) EvalBenchRun {
+func evalRunE2E(ws, unitID string) EvalBenchRun { return evalRunE2EOn(ws, unitID, "") }
+
+// evalRunE2EOn runs the unit's e2e.sh in ws on the model with EINSTEINOS_GPUS and
+// CUDA_VISIBLE_DEVICES the usable GPUs, as its test.sh is run (devVerifyEnvISA): 12/16
+// 20:53 and 21:11 uintegratione5509707730d's e2e.sh, run with what the kernel's own
+// process had, saw 1 GPU — "cudaGetDeviceCount=1 but 4 /dev/iluvatar* nodes", then
+// "invalid device ordinal" and "out of memory" loading 66.97 GiB onto it — while its
+// test.sh in the same verifications was given 0,1,2,3 and opened all four.
+func evalRunE2EOn(ws, unitID, gpuUsable string) EvalBenchRun {
 	script := devE2EScript(unitID)
 	br := EvalBenchRun{Bench: EvalBench{File: script, Kind: "e2e", Name: "e2e.sh"}, Exit: -1}
 	if _, err := os.Stat(filepath.Join(ws, script)); err != nil {
@@ -55,7 +63,11 @@ func evalRunE2E(ws, unitID string) EvalBenchRun {
 		defer os.Remove(logPath)
 		probeEnv = launchProbeEnv(lib, logPath)
 	}
-	cmd := probeEnv + fmt.Sprintf("MODEL_DIR=%q bash %q 2>&1", evalModel(), script)
+	gpuEnv := ""
+	if gpuUsable != "" {
+		gpuEnv = fmt.Sprintf("export EINSTEINOS_GPUS=%q CUDA_VISIBLE_DEVICES=%q; ", gpuUsable, gpuUsable)
+	}
+	cmd := gpuEnv + probeEnv + fmt.Sprintf("MODEL_DIR=%q bash %q 2>&1", evalModel(), script)
 	started := time.Now()
 	br.Started = started
 	code, out, tr, err := runWatched(cmd, ws, evalBuildTimeout)

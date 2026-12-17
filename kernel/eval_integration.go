@@ -217,7 +217,8 @@ func evalIntegration(pid int64, repo, sha, devRepo, unitID string, benches []Eva
 		start := time.Now()
 		log.Printf("eval: %s %s: running %s on the model at %s", repo, shortSHA(sha), devE2EScript(unitID), evalModel())
 		guard := guardModelDir(evalModel())
-		rec.E2E = evalRunE2E(ws, unitID)
+		_, gpuUsable := pr_gpu_args(pid)
+		rec.E2E = evalRunE2EOn(ws, unitID, gpuUsable)
 		log.Printf("eval: %s %s: %s exited %d in %s, %d metric(s)%s", repo, shortSHA(sha), devE2EScript(unitID), rec.E2E.Exit, time.Since(start).Round(time.Second), len(rec.E2E.Metrics), metricsText(rec.E2E.Metrics))
 		// what the run changed in the model's directory is put back, and the run is not evaluated
 		if changed := guard.restore(); len(changed) > 0 {
