@@ -135,31 +135,53 @@ func e2eMeasureRate(br EvalBenchRun, perUnit map[string][]string) (Metric, strin
 // (eval_e2e.go), a "generated:" line as the ids it holds
 var e2eTokenKinds = []string{"logits", "hidden", "generated"}
 
-// e2eTokenSpan: of the kind of token line the runner pid wrote most often with a time (at least
-// two), the tokens generated after its first such line and the seconds from that line to its
-// last, and the kind; 0 when no kind has two lines with times.
+// e2eTimedTokenLines: the runner pid's token lines of kind that have a time, as the times and the
+// tokens each holds — a line the process wrote with no kernel launched since the line of the kind
+// before it taken out (its probe's count of launches the same as that line's), and how many were
+// taken out. A line generated is one a forward pass ran before; lines printed together after the
+// generating are not: 12/17 16:11:45 build/generate_model's 64 "hidden:" lines, printed after its
+// decode loop had generated every token, were 0.61 ms apart end to end, and the kernel measured
+// 102830.62 tok/s between them. A line whose count is not known (-1) is kept as it was.
+func e2eTimedTokenLines(br EvalBenchRun, pid int, k string) (ts []int64, ns []int, untimed int) {
+	lines, at, launched := br.TokensBy[pid], br.TokensAt[pid], br.TokensLaunched[pid]
+	last := int64(-1)
+	for i, l := range lines {
+		if i >= len(at) || at[i] <= 0 {
+			continue
+		}
+		head := strings.TrimSpace(strings.SplitN(l, ":", 2)[0])
+		if head != k || !strings.Contains(l, ":") {
+			continue
+		}
+		c := int64(-1)
+		if i < len(launched) {
+			c = launched[i]
+		}
+		if c >= 0 && last >= 0 && c == last {
+			untimed++
+			continue
+		}
+		if c >= 0 {
+			last = c
+		}
+		n := 1
+		if k == "generated" {
+			_, gen := e2eTokens(l)
+			n = len(gen)
+		}
+		ts = append(ts, at[i])
+		ns = append(ns, n)
+	}
+	return ts, ns, untimed
+}
+
+// e2eTokenSpan: of the kind of token line the runner pid wrote most often with a time, a kernel
+// launched before each (at least two), the tokens generated after its first such line and the
+// seconds from that line to its last, and the kind; 0 when no kind has two such lines.
 func e2eTokenSpan(br EvalBenchRun, pid int) (tokens int, seconds float64, kind string) {
-	lines, at := br.TokensBy[pid], br.TokensAt[pid]
 	best := 0
 	for _, k := range e2eTokenKinds {
-		var ts []int64
-		var ns []int
-		for i, l := range lines {
-			if i >= len(at) || at[i] <= 0 {
-				continue
-			}
-			head := strings.TrimSpace(strings.SplitN(l, ":", 2)[0])
-			if head != k || !strings.Contains(l, ":") {
-				continue
-			}
-			n := 1
-			if k == "generated" {
-				_, gen := e2eTokens(l)
-				n = len(gen)
-			}
-			ts = append(ts, at[i])
-			ns = append(ns, n)
-		}
+		ts, ns, _ := e2eTimedTokenLines(br, pid, k)
 		if len(ts) < 2 || len(ts) <= best {
 			continue
 		}
@@ -189,12 +211,8 @@ func e2eRateHow(br EvalBenchRun, perUnit map[string][]string) string {
 	}
 	life := fmt.Sprintf("%.3g s", r.Seconds)
 	if n, span, kind := e2eTokenSpan(br, r.PID); n > 0 {
-		lines := 0
-		for i, l := range br.TokensBy[r.PID] {
-			if i < len(br.TokensAt[r.PID]) && br.TokensAt[r.PID][i] > 0 && strings.TrimSpace(strings.SplitN(l, ":", 2)[0]) == kind {
-				lines++
-			}
-		}
+		ts, _, _ := e2eTimedTokenLines(br, r.PID, kind)
+		lines := len(ts)
 		return fmt.Sprintf(e2eRateSpanFmt, n, fmt.Sprintf("%.3g s", span), kind, lines, life)
 	}
 	timed := 0

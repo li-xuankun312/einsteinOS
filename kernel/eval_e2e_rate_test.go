@@ -215,3 +215,45 @@ func TestARateOverTheRunnersLifeKeepsItsSeconds(t *testing.T) {
 		t.Fatalf("between token lines: %v", got)
 	}
 }
+
+// TestTokenLinesWrittenWithNoLaunchBetweenThemAreNotTimed: lines the runner printed after its
+// generating, its probe's count of launches the same at each, give no time between tokens, and
+// the rate is the tokens over its life. 12/17 16:11:45 build/generate_model's 64 "hidden:" lines
+// were 0.61 ms apart end to end and the kernel measured 102830.62 tok/s between them.
+func TestTokenLinesWrittenWithNoLaunchBetweenThemAreNotTimed(t *testing.T) {
+	perUnit := map[string][]string{"u1": {"gdn_rec_kernel"}}
+	hidden := make([]string, 64)
+	at := make([]int64, 64)
+	launched := make([]int64, 64)
+	for i := range hidden {
+		hidden[i] = "hidden: layer0.out:0.0167"
+		at[i] = 200e9 + int64(i)*9_700 // 0.61 ms over the 64 lines
+		launched[i] = 51_200            // every launch before the first of them
+	}
+	br := EvalBenchRun{Bench: EvalBench{File: "e2e.sh"}, GeneratedIDs: make([]int, 64),
+		Loaders:        []E2ELoader{{PID: 2, Exe: "/ws/build/generate_model", Port: true, Weights: 26, PortKernels: []string{"gdn_rec_kernel"}, Seconds: 256}},
+		TokensBy:       map[int][]string{2: hidden},
+		TokensAt:       map[int][]int64{2: at},
+		TokensLaunched: map[int][]int64{2: launched}}
+	if n, span, _ := e2eTokenSpan(br, 2); n != 0 || span != 0 {
+		t.Fatalf("64 lines with no launch between them timed as %d token(s) over %g s", n, span)
+	}
+	if m, why := e2eMeasureRate(br, perUnit); why != "" || m.Value != 0.25 {
+		t.Fatalf("64 tokens over the 256 s it was seen running: %+v %q", m, why)
+	}
+	// a runner that prints a line after each step's launches is timed between its lines
+	for i := range launched {
+		launched[i] = int64(i+1) * 800
+		at[i] = 100e9 + int64(i)*200e6
+	}
+	if m, _ := e2eMeasureRate(br, perUnit); m.Value != 5 {
+		t.Fatalf("63 tokens after the first line over 12.6 s: %+v", m)
+	}
+	// lines from a probe that kept no count (-1) are timed as before
+	for i := range launched {
+		launched[i] = -1
+	}
+	if n, _, _ := e2eTokenSpan(br, 2); n != 63 {
+		t.Fatalf("lines with no count: %d token(s) timed, want 63", n)
+	}
+}
