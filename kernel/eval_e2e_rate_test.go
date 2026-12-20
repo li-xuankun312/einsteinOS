@@ -228,7 +228,7 @@ func TestTokenLinesWrittenWithNoLaunchBetweenThemAreNotTimed(t *testing.T) {
 	for i := range hidden {
 		hidden[i] = "hidden: layer0.out:0.0167"
 		at[i] = 200e9 + int64(i)*9_700 // 0.61 ms over the 64 lines
-		launched[i] = 51_200            // every launch before the first of them
+		launched[i] = 51_200           // every launch before the first of them
 	}
 	br := EvalBenchRun{Bench: EvalBench{File: "e2e.sh"}, GeneratedIDs: make([]int, 64),
 		Loaders:        []E2ELoader{{PID: 2, Exe: "/ws/build/generate_model", Port: true, Weights: 26, PortKernels: []string{"gdn_rec_kernel"}, Seconds: 256}},
@@ -240,6 +240,12 @@ func TestTokenLinesWrittenWithNoLaunchBetweenThemAreNotTimed(t *testing.T) {
 	}
 	if m, why := e2eMeasureRate(br, perUnit); why != "" || m.Value != 0.25 {
 		t.Fatalf("64 tokens over the 256 s it was seen running: %+v %q", m, why)
+	}
+	how := e2eRateHow(br, perUnit)
+	for _, w := range []string{"over the 256 s its process was seen running", `63 of its "hidden:" lines were written with no kernel launched since the one before them (51200 launches counted at each)`, "are not timed"} {
+		if !strings.Contains(how, w) {
+			t.Fatalf("missing %q in %q", w, how)
+		}
 	}
 	// a runner that prints a line after each step's launches is timed between its lines
 	for i := range launched {

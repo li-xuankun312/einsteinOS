@@ -201,6 +201,8 @@ const (
 	e2eRateSpanFmt = "over the %[2]s between the runner's first and last \"%[3]s:\" line (%[4]d lines, %[1]d token(s) generated after the first); its process was seen running %[5]s"
 	// %[1]d tokens, %[2]s seconds, %[3]s how many timed token lines it wrote
 	e2eRateLifeFmt = "over the %[2]s its process was seen running, its loading of the model among them — it wrote %[3]s, fewer than 2 of one kind, so no time between its tokens was measured"
+	// %[1]d lines, %[2]s the kind, %[3]d the launches the probe counted at the first of them
+	e2eRateUntimedFmt = "; %[1]d of its \"%[2]s:\" lines were written with no kernel launched since the one before them (%[3]d launches counted at each), printed after the tokens they stand for were generated, and are not timed"
 )
 
 // e2eRateHow: over what time the kernel's rate was measured.
@@ -210,10 +212,11 @@ func e2eRateHow(br EvalBenchRun, perUnit map[string][]string) string {
 		return ""
 	}
 	life := fmt.Sprintf("%.3g s", r.Seconds)
+	untimed := e2eUntimedTokenLines(br, r.PID)
 	if n, span, kind := e2eTokenSpan(br, r.PID); n > 0 {
 		ts, _, _ := e2eTimedTokenLines(br, r.PID, kind)
 		lines := len(ts)
-		return fmt.Sprintf(e2eRateSpanFmt, n, fmt.Sprintf("%.3g s", span), kind, lines, life)
+		return fmt.Sprintf(e2eRateSpanFmt, n, fmt.Sprintf("%.3g s", span), kind, lines, life) + untimed
 	}
 	timed := 0
 	for _, t := range br.TokensAt[r.PID] {
@@ -221,7 +224,28 @@ func e2eRateHow(br EvalBenchRun, perUnit map[string][]string) string {
 			timed++
 		}
 	}
-	return fmt.Sprintf(e2eRateLifeFmt, len(br.GeneratedIDs), life, fmt.Sprintf("%d token line(s) with a time", timed))
+	return fmt.Sprintf(e2eRateLifeFmt, len(br.GeneratedIDs), life, fmt.Sprintf("%d token line(s) with a time", timed)) + untimed
+}
+
+// e2eUntimedTokenLines: for the kind of token line the runner pid wrote most of with no kernel
+// launched since the line before them, how many and the launches counted — "" when none.
+func e2eUntimedTokenLines(br EvalBenchRun, pid int) string {
+	most, kind := 0, ""
+	for _, k := range e2eTokenKinds {
+		if _, _, n := e2eTimedTokenLines(br, pid, k); n > most {
+			most, kind = n, k
+		}
+	}
+	if most == 0 {
+		return ""
+	}
+	var count int64
+	for i, l := range br.TokensBy[pid] {
+		if i < len(br.TokensLaunched[pid]) && strings.TrimSpace(strings.SplitN(l, ":", 2)[0]) == kind {
+			count = br.TokensLaunched[pid][i]
+		}
+	}
+	return fmt.Sprintf(e2eRateUntimedFmt, most, kind, count)
 }
 
 // e2eRateGate: the run has the kernel's measured rate.
