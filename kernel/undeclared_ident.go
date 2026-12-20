@@ -94,7 +94,7 @@ func declaresOnLine(code, name string) bool {
 			if hostDefinitionHead(code[:loc[0]]) {
 				return true
 			}
-		case strings.HasPrefix(m, "#"), strings.HasPrefix(m, "struct"), strings.HasPrefix(m, "class"), strings.HasPrefix(m, "union"),
+		case strings.HasPrefix(m, "#"), strings.HasPrefix(m, "namespace"), strings.HasPrefix(m, "struct"), strings.HasPrefix(m, "class"), strings.HasPrefix(m, "union"),
 			strings.HasPrefix(m, "enum"), strings.HasPrefix(m, "using"), strings.HasPrefix(m, "typedef"), strings.HasPrefix(m, "{"), strings.HasPrefix(m, ","):
 			return true
 		}
@@ -233,11 +233,16 @@ func undeclaredNear(ws, out string) string {
 }
 
 // nameWrittenRe: a line that calls or defines name as a function, or declares it as a macro, a
-// type, an alias or an enumerator given a value; a variable or constant given a type is
-// typedDecl's.
+// type, an alias, a namespace or an enumerator given a value; a variable or constant given a type
+// is typedDecl's.
+//
+// A namespace is declared by "namespace name": 12/20 07:22:25 src/driver/generate_cli.cpp failed
+// on 'generate', include/baloon/generate_driver_accounting.hpp:11 opening `namespace generate {`,
+// and no line of the workspace was found to write it.
 func nameWrittenRe(name string) *regexp.Regexp {
 	n := regexp.QuoteMeta(name)
 	return regexp.MustCompile(`\b` + n + `\s*\(` +
+		`|\bnamespace\s+(?:[A-Za-z_][A-Za-z0-9_]*::)*` + n + `\b` +
 		`|#\s*define\s+` + n + `\b` +
 		`|\b(?:struct|class|union|enum(?:\s+class)?)\s+` + n + `\b` +
 		`|\busing\s+` + n + `\s*=` +

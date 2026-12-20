@@ -196,3 +196,30 @@ func TestANameNoNamespaceMemberIsFoundIsLookedUp(t *testing.T) {
 		t.Fatalf("use %+v", u)
 	}
 }
+
+// TestANamespaceIsDeclaredWhereItIsOpened: "namespace name {" — alone, nested on one line, or
+// as a nested name — declares name. 12/20 07:22:25 generate_cli.cpp failed on 'generate' and
+// 'genmodel', each opened as a namespace in a header the file does not include.
+func TestANamespaceIsDeclaredWhereItIsOpened(t *testing.T) {
+	ws := t.TempDir()
+	os.MkdirAll(filepath.Join(ws, "include/baloon"), 0o755)
+	os.MkdirAll(filepath.Join(ws, "src/driver"), 0o755)
+	os.WriteFile(filepath.Join(ws, "include/baloon/generate_driver_accounting.hpp"), []byte("#pragma once\nnamespace baloon {\nnamespace generate {\ninline bool size_check(unsigned long a, unsigned long b, unsigned long c) { return a + b <= c; }\n}  // namespace generate\n}\n"), 0o644)
+	os.WriteFile(filepath.Join(ws, "include/baloon/model_weights.hpp"), []byte("#pragma once\n#include <string>\nnamespace baloon { namespace genmodel {\nvoid init(const std::string& dir, int ctx);\n}}  // namespace baloon::genmodel\n"), 0o644)
+	os.WriteFile(filepath.Join(ws, "src/driver/generate_cli.cpp"), []byte("#include \"baloon/generate_cli.hpp\"\nint main() { baloon::genmodel::init(\"m\", 8); return generate::size_check(1, 2, 3); }\n"), 0o644)
+	out := "src/driver/generate_cli.cpp:2:44: error: use of undeclared identifier 'generate'; did you mean 'baloon::generate'?\n" +
+		"src/driver/generate_cli.cpp:2:22: error: no member named 'genmodel' in namespace 'baloon'\n"
+	got := undeclaredNear(ws, out)
+	for _, w := range []string{
+		"include/baloon/generate_driver_accounting.hpp:3: namespace generate {",
+		"include/baloon/model_weights.hpp:3: namespace baloon { namespace genmodel {",
+		"it is declared there, not used",
+	} {
+		if !strings.Contains(got, w) {
+			t.Fatalf("missing %q in\n%s", w, got)
+		}
+	}
+	if strings.Contains(got, "no source of the workspace writes") {
+		t.Fatalf("a namespace opened in a header was said written nowhere:\n%s", got)
+	}
+}
