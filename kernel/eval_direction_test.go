@@ -782,3 +782,20 @@ func TestAFasterRunAtTheSameTokensIsMeaningfulProgress(t *testing.T) {
 		t.Fatal(r)
 	}
 }
+
+// TestACountedRateTakesThePlaceOfOneNotCounted: at the same tokens, a rate measured with the
+// launches counted takes the place of the direction's fastest measured without, slower or not;
+// one not counted never takes the place of one counted.
+func TestACountedRateTakesThePlaceOfOneNotCounted(t *testing.T) {
+	d := &DirectionStat{BestTokens: 64, BestRate: 102830.62}
+	if !directionRateTakes(DirectionMeasure{Tokens: 64, Rate: 0.25, RateCounted: true}, d) {
+		t.Fatal("a counted 0.25 tok/s does not take the place of a not counted 102830.62")
+	}
+	d.BestRate, d.BestRateCounted = 5.49, true
+	if directionRateTakes(DirectionMeasure{Tokens: 64, Rate: 102830.62}, d) {
+		t.Fatal("a rate not counted took the place of a counted one")
+	}
+	if !directionRateTakes(DirectionMeasure{Tokens: 64, Rate: 5.6, RateCounted: true}, d) || directionRateTakes(DirectionMeasure{Tokens: 64, Rate: 5.4, RateCounted: true}, d) {
+		t.Fatal("between counted rates the faster takes the place")
+	}
+}

@@ -122,6 +122,7 @@ func evalRunE2EOn(ws, unitID, gpuUsable string) EvalBenchRun {
 		br.Metrics = []Metric{m}
 		br.RateHow = e2eRateHow(br, perUnit)
 		br.RateLife = e2eRateLifeSeconds(br, perUnit)
+		br.RateCounted = e2eRateCounted(br, perUnit)
 		log.Printf("eval: %s: %g tok/s, %s", script, m.Value, br.RateHow)
 	} else {
 		br.RateWhy = why

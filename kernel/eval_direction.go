@@ -55,8 +55,14 @@ type DirectionStat struct {
 	// within hiddenApartShare of the implementation's before the first it gave apart
 	BestModules int `json:"best_modules,omitempty"`
 	// BestRate: the fastest the kernel measured a run of the direction at BestTokens
-	BestRate    float64 `json:"best_rate,omitempty"`
-	ModulesSeen bool    `json:"modules_seen,omitempty"`
+	BestRate float64 `json:"best_rate,omitempty"`
+	// BestRateCounted: BestRate was measured with the launches at the runner's token lines
+	// counted; a rate so measured takes the place of one that was not at the same tokens, faster
+	// or not. 12/17 16:11:45 uintegratione5509707730d's BestRate was 102830.62 tok/s, timed over
+	// the 0.61 ms build/generate_model took to print 64 lines after generating them, and no
+	// later rate below it would have taken its place
+	BestRateCounted bool `json:"best_rate_counted,omitempty"`
+	ModulesSeen     bool `json:"modules_seen,omitempty"`
 	// ModulesOffered: the verifications whose gate text gave the implementation's modules inside
 	// the first layer apart; ModulesReopened: whether the direction was reopened for them
 	ModulesOffered  int  `json:"modules_offered,omitempty"`
@@ -83,6 +89,21 @@ type DirectionMeasure struct {
 	ModulesOffered                       bool
 	// Rate: the tok/s the kernel measured for the runner's generated tokens, 0 when none
 	Rate float64
+	// RateCounted: Rate was measured with the kernel launches at the runner's token lines counted
+	// (EvalBenchRun.RateCounted)
+	RateCounted bool
+}
+
+// directionRateTakes: the run's rate takes the place of the direction's fastest — faster, or
+// measured with the launches at the runner's token lines counted where the fastest was not.
+func directionRateTakes(m DirectionMeasure, d *DirectionStat) bool {
+	if m.Rate <= 0 {
+		return false
+	}
+	if m.RateCounted && !d.BestRateCounted {
+		return true
+	}
+	return m.RateCounted == d.BestRateCounted && m.Rate > d.BestRate
 }
 
 // directionLength: the verifications a direction is given at first and at each meaningful
@@ -98,7 +119,7 @@ var directionLength = func() int {
 // the most of the model's bytes; the units are those (of perUnit) whose kernels that process
 // launched itself; the tokens are those agreeing with the model's own implementation.
 func measureDirection(br EvalBenchRun, perUnit map[string][]string, tokens int) DirectionMeasure {
-	m := DirectionMeasure{Tokens: tokens, UnitsOf: len(perUnit), Rate: e2eRateOf(br)}
+	m := DirectionMeasure{Tokens: tokens, UnitsOf: len(perUnit), Rate: e2eRateOf(br), RateCounted: br.RateCounted}
 	var runner *E2ELoader
 	for i, l := range br.Loaders {
 		if l.Port && (runner == nil || l.TookBytes > runner.TookBytes) {
@@ -309,8 +330,8 @@ func (b *DirectionBook) noteDirection(key, gate string, at time.Time, m Directio
 	// and one for each of the 27 tensor groups, and generated 8 tokens, and
 	// integration_reference_impl_missing kept every one of those out of its bests but three.
 	if gateOutsideUnit(gate) {
-		if m.Tokens > d.BestTokens || m.Tokens == d.BestTokens && m.Rate > d.BestRate {
-			d.BestRate = m.Rate
+		if m.Tokens > d.BestTokens || m.Tokens == d.BestTokens && directionRateTakes(m, d) {
+			d.BestRate, d.BestRateCounted = m.Rate, m.RateCounted
 		}
 		d.BestTookPermille = max(d.BestTookPermille, m.TookPermille)
 		d.BestUnits = max(d.BestUnits, m.Units)
@@ -339,10 +360,10 @@ func (b *DirectionBook) noteDirection(key, gate string, at time.Time, m Directio
 	progressed := !first && (m.TookPermille > d.BestTookPermille || m.Units > d.BestUnits || m.Tokens > d.BestTokens || m.Groups > d.BestGroups || rankBetter || portBetter || hiddenBetter || modulesBetter || rateBetter)
 	if m.Tokens > d.BestTokens {
 		d.BestPortRank, d.BestPortGap, d.BestHidden, d.HiddenSeen = 0, 0, 0, false
-		d.BestRate = 0
+		d.BestRate, d.BestRateCounted = 0, false
 	}
-	if m.Tokens >= d.BestTokens && m.Rate > d.BestRate {
-		d.BestRate = m.Rate
+	if m.Tokens >= d.BestTokens && directionRateTakes(m, d) {
+		d.BestRate, d.BestRateCounted = m.Rate, m.RateCounted
 	}
 	atBest := m.Tokens >= d.BestTokens
 	if atBest && m.HiddenMeasured && (!d.HiddenSeen || m.Hidden > d.BestHidden) {

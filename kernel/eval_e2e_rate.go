@@ -227,6 +227,20 @@ func e2eRateHow(br EvalBenchRun, perUnit map[string][]string) string {
 	return fmt.Sprintf(e2eRateLifeFmt, len(br.GeneratedIDs), life, fmt.Sprintf("%d token line(s) with a time", timed)) + untimed
 }
 
+// e2eRateCounted: the probe counted kernel launches at one or more of the runner's token lines.
+func e2eRateCounted(br EvalBenchRun, perUnit map[string][]string) bool {
+	r, ok := e2eRunner(br, perUnit)
+	if !ok {
+		return false
+	}
+	for _, c := range br.TokensLaunched[r.PID] {
+		if c >= 0 {
+			return true
+		}
+	}
+	return false
+}
+
 // e2eUntimedTokenLines: for the kind of token line the runner pid wrote most of with no kernel
 // launched since the line before them, how many and the launches counted — "" when none.
 func e2eUntimedTokenLines(br EvalBenchRun, pid int) string {
