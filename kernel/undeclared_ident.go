@@ -52,6 +52,11 @@ const (
 	// a place that declares the name: a type is written before it, or it is declared as no
 	// function is (typedDecl)
 	undeclaredDeclaresFmt = "      it is declared there, not used\n"
+	// %[1]s the file the compiler calls the name undeclared in, %[2]s the files its own #include
+	// lines name
+	undeclaredNotIncludedFmt = "      %[1]s, where the compiler calls it undeclared, does not #include this file itself; its #include lines name: %[2]s\n"
+	// %[1]s the file, its #include lines given above
+	undeclaredNotIncludedAgainFmt = "      %[1]s does not #include this file itself either\n"
 	// %[1]d the places
 	undeclaredNoDeclFmt = "    none of the %[1]d place(s) the workspace writes it declares it: each uses it\n"
 )
@@ -205,6 +210,7 @@ func undeclaredNear(ws, out string) string {
 			break
 		}
 		b.WriteString(fmt.Sprintf(undeclaredHeadFmt, name))
+		listed := false // the failing file's #include lines given once for the name
 		defs := defsOfName(ws, name)
 		if len(defs) == 0 {
 			b.WriteString(fmt.Sprintf(undeclaredNoneFmt, name))
@@ -226,10 +232,62 @@ func undeclaredNear(ws, out string) string {
 			}
 			if d.declares {
 				b.WriteString(undeclaredDeclaresFmt)
+				if at, ok := uses[name]; ok {
+					if not := undeclaredNotIncluded(ws, at.file, d.file); not != "" && listed {
+						b.WriteString(fmt.Sprintf(undeclaredNotIncludedAgainFmt, strings.SplitN(strings.TrimSpace(not), ",", 2)[0]))
+					} else if not != "" {
+						b.WriteString(not)
+						listed = true
+					}
+				}
 			}
 		}
 	}
 	return fmt.Sprintf(undeclaredNearFmt, b.String())
+}
+
+var includeLineRe = regexp.MustCompile(`^\s*#\s*include\s*["<]([^">]+)[">]`)
+
+// undeclaredNotIncluded: when header, a header of the workspace declaring a name, is not named by
+// an #include line of file (the file the compiler calls the name undeclared in), that, with the
+// files its #include lines name — "" when it is, or either file is not a source and header of the
+// workspace. 12/20 07:22:25 to 08:33:40 src/driver/generate_cli.cpp failed eight times on
+// baloon::genmodel and generate, declared in include/baloon/model_weights.hpp and
+// include/baloon/generate_driver_accounting.hpp, neither of which it included, and no text said
+// so.
+func undeclaredNotIncluded(ws, file, header string) string {
+	if !stubHeaderExts[strings.ToLower(filepath.Ext(header))] {
+		return ""
+	}
+	p := file
+	if !filepath.IsAbs(p) {
+		p = filepath.Join(ws, p)
+	}
+	raw, err := os.ReadFile(p)
+	if err != nil {
+		return ""
+	}
+	var named []string
+	for _, l := range strings.Split(string(raw), "\n") {
+		m := includeLineRe.FindStringSubmatch(l)
+		if m == nil {
+			continue
+		}
+		inc := filepath.ToSlash(filepath.Clean(m[1]))
+		if header == inc || strings.HasSuffix(header, "/"+inc) {
+			return ""
+		}
+		named = append(named, inc)
+	}
+	list := "none"
+	if len(named) > 0 {
+		list = strings.Join(named, ", ")
+	}
+	rel := file
+	if r, err := filepath.Rel(ws, p); err == nil && !strings.HasPrefix(r, "..") {
+		rel = filepath.ToSlash(r)
+	}
+	return fmt.Sprintf(undeclaredNotIncludedFmt, rel, list)
 }
 
 // nameWrittenRe: a line that calls or defines name as a function, or declares it as a macro, a

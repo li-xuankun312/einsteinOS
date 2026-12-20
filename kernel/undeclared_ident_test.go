@@ -223,3 +223,28 @@ func TestANamespaceIsDeclaredWhereItIsOpened(t *testing.T) {
 		t.Fatalf("a namespace opened in a header was said written nowhere:\n%s", got)
 	}
 }
+
+// TestAHeaderDeclaringANameTheFileDoesNotIncludeIsSaid: the header declaring a name the compiler
+// calls undeclared is said not to be included by the file that failed, with the files its own
+// #include lines name; a header it includes is not. 12/20 07:22:25 to 08:33:40
+// src/driver/generate_cli.cpp failed eight times on genmodel and generate, declared in headers it
+// did not include.
+func TestAHeaderDeclaringANameTheFileDoesNotIncludeIsSaid(t *testing.T) {
+	ws := t.TempDir()
+	os.MkdirAll(filepath.Join(ws, "include/baloon"), 0o755)
+	os.MkdirAll(filepath.Join(ws, "src/driver"), 0o755)
+	os.WriteFile(filepath.Join(ws, "include/baloon/model_weights.hpp"), []byte("#pragma once\nnamespace baloon { namespace genmodel {\nvoid init(int ctx);\n}}\n"), 0o644)
+	os.WriteFile(filepath.Join(ws, "include/baloon/generate_model.hpp"), []byte("#pragma once\nnamespace baloon { int generate_model_main(int, char**); }\n"), 0o644)
+	cli := "#include <cstdio>\n#include \"baloon/generate_cli.hpp\"\n#ifdef BALOON_HAS_REAL_MODEL\n#include \"baloon/generate_model.hpp\"\n#endif\nint main() { baloon::genmodel::init(8); }\n"
+	os.WriteFile(filepath.Join(ws, "src/driver/generate_cli.cpp"), []byte(cli), 0o644)
+	out := "src/driver/generate_cli.cpp:6:21: error: no member named 'genmodel' in namespace 'baloon'\n"
+	got := undeclaredNear(ws, out)
+	w := "src/driver/generate_cli.cpp, where the compiler calls it undeclared, does not #include this file itself; its #include lines name: cstdio, baloon/generate_cli.hpp, baloon/generate_model.hpp"
+	if !strings.Contains(got, w) {
+		t.Fatalf("missing %q in\n%s", w, got)
+	}
+	os.WriteFile(filepath.Join(ws, "src/driver/generate_cli.cpp"), []byte("#include \"baloon/model_weights.hpp\"\n"+cli), 0o644)
+	if got := undeclaredNear(ws, out); strings.Contains(got, "does not #include") {
+		t.Fatalf("an included header said not included:\n%s", got)
+	}
+}
