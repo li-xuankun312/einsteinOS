@@ -43,11 +43,14 @@ type EvalBenchRun struct {
 	TokensBy map[int][]string `json:"tokens_by,omitempty"`
 	// TokensAt: when each of those lines was written (the probe's "at" lines, CLOCK_MONOTONIC
 	// nanoseconds), index for index with TokensBy, 0 for a line written without one
-	TokensAt     map[int][]int64 `json:"tokens_at,omitempty"`
-	PortLogits   [][2]float64    `json:"port_logits,omitempty"`
-	PortHidden   []HiddenValue   `json:"port_hidden,omitempty"`
-	PortLogitsBy [][][2]float64  `json:"port_logits_by,omitempty"`
-	PortHiddenBy [][]HiddenValue `json:"port_hidden_by,omitempty"`
+	TokensAt map[int][]int64 `json:"tokens_at,omitempty"`
+	// TokensLaunched: how many kernel launches the process had made when it wrote each of those
+	// lines (the probe's "at" lines), index for index with TokensBy, -1 for a line without one
+	TokensLaunched map[int][]int64 `json:"tokens_launched,omitempty"`
+	PortLogits     [][2]float64    `json:"port_logits,omitempty"`
+	PortHidden     []HiddenValue   `json:"port_hidden,omitempty"`
+	PortLogitsBy   [][][2]float64  `json:"port_logits_by,omitempty"`
+	PortHiddenBy   [][]HiddenValue `json:"port_hidden_by,omitempty"`
 	// RunnerAllUnits: the planner answered which units the model uses, so the runner launches
 	// a kernel of every one of them itself (e2eRunner); RunnerGroups: per tensor group its op
 	// lines name, the kernels named for it — the runner launches at least one of each group's

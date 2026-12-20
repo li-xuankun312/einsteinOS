@@ -105,6 +105,9 @@ type probeLog struct {
 	// index for index with Out, 0 for a line no "at" line came before
 	Out   map[int][]string
 	OutAt map[int][]int64
+	// OutLaunched: how many kernel launches the process had made when it wrote each (the "at"
+	// line's third field), index for index with Out, -1 for a line whose "at" line had none
+	OutLaunched map[int][]int64
 	// Code: the code files (.py, .pyc, shared objects) each process opened to read
 	Code map[int][]string
 	// Read, Wrote, Listed: with EINSTEINOS_PROBE_FILES=1, the files the processes opened to
@@ -118,7 +121,7 @@ type probeLog struct {
 
 // readProbeLog parses the probe's log file; a missing file is an empty log.
 func readProbeLog(path string) probeLog {
-	pl := probeLog{Loaded: map[int]string{}, Out: map[int][]string{}, OutAt: map[int][]int64{}, Code: map[int][]string{}, Read: map[string]bool{}, Wrote: map[string]bool{}, Listed: map[string]bool{}, ReadBy: map[string][]int{}, WroteBy: map[int][]string{}}
+	pl := probeLog{Loaded: map[int]string{}, Out: map[int][]string{}, OutAt: map[int][]int64{}, OutLaunched: map[int][]int64{}, Code: map[int][]string{}, Read: map[string]bool{}, Wrote: map[string]bool{}, Listed: map[string]bool{}, ReadBy: map[string][]int{}, WroteBy: map[int][]string{}}
 	f, err := os.Open(path)
 	if err != nil {
 		return pl
@@ -126,13 +129,20 @@ func readProbeLog(path string) probeLog {
 	defer f.Close()
 	sc := bufio.NewScanner(f)
 	sc.Buffer(make([]byte, 64*1024), 1024*1024)
-	at := map[int]int64{} // pid → the time of the "at" line just before its next "out" line
+	at := map[int]int64{}       // pid → the time of the "at" line just before its next "out" line
+	launched := map[int]int64{} // pid → the launches that "at" line counted
 	for sc.Scan() {
-		if o := strings.SplitN(sc.Text(), "\t", 3); len(o) == 3 && o[0] == "at" {
+		if o := strings.Split(sc.Text(), "\t"); (len(o) == 3 || len(o) == 4) && o[0] == "at" {
 			pid, err1 := strconv.Atoi(o[1])
 			ns, err2 := strconv.ParseInt(o[2], 10, 64)
 			if err1 == nil && err2 == nil {
 				at[pid] = ns
+				delete(launched, pid)
+				if len(o) == 4 {
+					if n, err := strconv.ParseInt(o[3], 10, 64); err == nil {
+						launched[pid] = n
+					}
+				}
 			}
 			continue
 		}
@@ -158,7 +168,13 @@ func readProbeLog(path string) probeLog {
 				if o[0] == "out" {
 					pl.Out[pid] = append(pl.Out[pid], o[2])
 					pl.OutAt[pid] = append(pl.OutAt[pid], at[pid])
+					n, ok := launched[pid]
+					if !ok {
+						n = -1
+					}
+					pl.OutLaunched[pid] = append(pl.OutLaunched[pid], n)
 					delete(at, pid)
+					delete(launched, pid)
 				} else {
 					pl.Code[pid] = append(pl.Code[pid], o[2])
 				}

@@ -94,6 +94,7 @@ func evalRunE2EOn(ws, unitID, gpuUsable string) EvalBenchRun {
 		}
 		br.TokensBy = e2eOutFn(logPath)
 		br.TokensAt = e2eOutAtFn(logPath)
+		br.TokensLaunched = e2eOutLaunchedFn(logPath)
 	}
 	log.Printf(e2eProcTimesFmt, script, time.Since(started).Round(time.Second), e2eProcTimes(tr.Processes, e2eProcTimesMin))
 	br.ModelBytes = modelBytes(evalModel())
@@ -152,6 +153,8 @@ var (
 	e2eOutFn = func(logPath string) map[int][]string { return readProbeLog(logPath).Out }
 	// e2eOutAtFn reads, per process, when it wrote each of those lines (a variable for tests)
 	e2eOutAtFn = func(logPath string) map[int][]int64 { return readProbeLog(logPath).OutAt }
+	// e2eOutLaunchedFn: the probe's count of launches at each of those lines
+	e2eOutLaunchedFn = func(logPath string) map[int][]int64 { return readProbeLog(logPath).OutLaunched }
 	// e2eCodeFn reads, per process, the code files a probe log records (a variable for tests)
 	e2eCodeFn = func(logPath string) map[int][]string { return readProbeLog(logPath).Code }
 )

@@ -6,8 +6,10 @@
 //   load    <pid> <exe>
 //   launch  <pid> <api> <addr> <object base> <object path> <symbol or ->
 //   device  <pid> <path>   (a /dev node the process holds open right after a launch returned)
-//   at      <pid> <ns>     (CLOCK_MONOTONIC when the process wrote the out line that follows it,
-//                           written with it in one write, so the two lines are always adjacent)
+//   at      <pid> <ns> <launches>
+//                          (CLOCK_MONOTONIC when the process wrote the out line that follows it,
+//                           and how many kernel launches the process had made by then; written
+//                           with it in one write, so the two lines are always adjacent)
 //   out     <pid> <line>   (a "prompt:" or "generated:" line the process wrote to its stdout or stderr)
 //   code    <pid> <path>   (a code file the process opened to read: .py, .pyc, a shared object)
 //   rd      <pid> <path>   (with EINSTEINOS_PROBE_FILES=1: a file the process opened to read)
@@ -41,6 +43,9 @@ static pthread_mutex_t probe_mu = PTHREAD_MUTEX_INITIALIZER;
 #define PROBE_SEEN 1024
 static const void *probe_seen[PROBE_SEEN];
 static int probe_nseen;
+// every kernel launch the process makes, not only the first of each function: an out line's
+// count says whether the process launched anything between it and the line before it
+static long long probe_launches;
 
 // the probe's own writes go to the kernel directly: write() below is the probe's
 static void probe_write(const char *s) {
@@ -68,6 +73,7 @@ __attribute__((constructor)) static void probe_init(void) {
 
 static void probe_record(const char *api, const void *fn) {
   if (probe_fd < 0) return;
+  __atomic_add_fetch(&probe_launches, 1, __ATOMIC_RELAXED);
   pthread_mutex_lock(&probe_mu);
   for (int i = 0; i < probe_nseen; i++) {
     if (probe_seen[i] == fn) {
@@ -218,8 +224,12 @@ static void probe_out_line(const char *s, size_t n) {
   clock_gettime(CLOCK_MONOTONIC, &ts);
   char head[128];
   int pid = (int)getpid();
-  int h = snprintf(head, sizeof head, "at\t%d\t%lld\nout\t%d\t", pid,
-                   (long long)ts.tv_sec * 1000000000LL + (long long)ts.tv_nsec, pid);
+  // 12/17 16:11:45 build/generate_model's 64 "hidden:" lines, printed after its decode loop
+  // had generated all 64 tokens, were 0.61 ms apart end to end, and the kernel measured 102830.62
+  // tok/s between them: the count of launches before each line says none ran between them
+  int h = snprintf(head, sizeof head, "at\t%d\t%lld\t%lld\nout\t%d\t", pid,
+                   (long long)ts.tv_sec * 1000000000LL + (long long)ts.tv_nsec,
+                   __atomic_load_n(&probe_launches, __ATOMIC_RELAXED), pid);
   char *line = malloc((size_t)h + n + 2);
   if (!line) return;
   memcpy(line, head, (size_t)h);

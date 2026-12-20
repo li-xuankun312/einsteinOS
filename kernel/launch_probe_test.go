@@ -329,3 +329,69 @@ func TestAnOutLineTakesTheTimeOfTheAtLineBeforeIt(t *testing.T) {
 		t.Fatalf("%+v", pl)
 	}
 }
+
+// TestTheProbeCountsTheLaunchesBeforeEachTokenLine: the "at" line before a token line counts every
+// kernel launch the process made by then, repeats of one kernel too, so lines printed after the
+// generating, with no launch between them, carry the same count. 12/17 16:11:45
+// build/generate_model printed its 64 "hidden:" lines after its decode loop, 0.61 ms apart end to
+// end, and the kernel measured 102830.62 tok/s between them.
+func TestTheProbeCountsTheLaunchesBeforeEachTokenLine(t *testing.T) {
+	withProbeDir(t)
+	dir := t.TempDir()
+	if _, err := exec.LookPath("cc"); err != nil {
+		t.Skip("no C compiler")
+	}
+	lib, err := launchProbeLib()
+	if err != nil {
+		t.Fatalf("launchProbeLib: %v", err)
+	}
+	rt := `typedef struct { unsigned x, y, z; } dim3;
+int cudaLaunchKernel(const void* f, dim3 g, dim3 b, void** a, unsigned long s, void* st) { return 0; }`
+	main := `#include <stdio.h>
+typedef struct { unsigned x, y, z; } dim3;
+int cudaLaunchKernel(const void* f, dim3 g, dim3 b, void** a, unsigned long s, void* st);
+void _Z9my_kernelPf(float* p) { (void)p; }
+int main(void) {
+  dim3 g = {1, 1, 1};
+  for (int t = 0; t < 2; t++) {
+    for (int i = 0; i < 3; i++) cudaLaunchKernel((const void*)&_Z9my_kernelPf, g, g, 0, 0, 0);
+    printf("hidden: step%d\n", t);
+  }
+  printf("hidden: after1\n");
+  printf("hidden: after2\n");
+  return 0;
+}`
+	os.WriteFile(filepath.Join(dir, "rt.c"), []byte(rt), 0o644)
+	os.WriteFile(filepath.Join(dir, "main.c"), []byte(main), 0o644)
+	for _, args := range [][]string{
+		{"-shared", "-fPIC", "-o", filepath.Join(dir, "libcudart.so"), filepath.Join(dir, "rt.c")},
+		{"-o", filepath.Join(dir, "gen"), filepath.Join(dir, "main.c"), "-L" + dir, "-lcudart", "-Wl,-rpath," + dir},
+	} {
+		if out, err := exec.Command("cc", args...).CombinedOutput(); err != nil {
+			t.Fatalf("cc %v: %v\n%s", args, err, out)
+		}
+	}
+	logPath := filepath.Join(dir, "launch.log")
+	if out, err := exec.Command("bash", "-c", launchProbeEnv(lib, logPath)+shq(filepath.Join(dir, "gen"))).CombinedOutput(); err != nil {
+		t.Fatalf("run: %v\n%s", err, out)
+	}
+	pl := readProbeLog(logPath)
+	for pid, lines := range pl.Out {
+		if len(lines) != 4 || fmt.Sprint(pl.OutLaunched[pid]) != "[3 6 6 6]" {
+			t.Fatalf("lines %q launched %v, want [3 6 6 6]", lines, pl.OutLaunched[pid])
+		}
+		return
+	}
+	t.Fatalf("no token line recorded: %+v", pl)
+}
+
+// TestAnAtLineWithoutACountOfLaunchesGivesMinusOne: a log written by a probe before the count
+// was kept still reads, its lines' counts unknown.
+func TestAnAtLineWithoutACountOfLaunchesGivesMinusOne(t *testing.T) {
+	p := filepath.Join(t.TempDir(), "l")
+	os.WriteFile(p, []byte("at\t42\t1000\nout\t42\tlogits: 1:2\nat\t42\t2000\t9\nout\t42\tlogits: 2:3\nout\t42\tlogits: 3:4\n"), 0o644)
+	pl := readProbeLog(p)
+	if fmt.Sprint(pl.OutAt[42]) != "[1000 2000 0]" || fmt.Sprint(pl.OutLaunched[42]) != "[-1 9 -1]" {
+		t.Fatalf("at %v launched %v", pl.OutAt[42], pl.OutLaunched[42])
+	}
+}
