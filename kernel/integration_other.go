@@ -29,6 +29,7 @@ type otherAgreed struct {
 	TookPermille, Units int
 	Tokens              int
 	Rate                float64
+	RateCounted         bool
 	LastAt              time.Time
 }
 
@@ -70,7 +71,7 @@ func otherAgreedDirections(stateDir, unitID string) []otherAgreed {
 		out = append(out, otherAgreed{
 			Unit: id, Ref: strings.TrimPrefix(id, prefix), Key: best.Key,
 			TookPermille: best.BestTookPermille, Units: best.BestUnits,
-			Tokens: best.BestTokens, Rate: best.BestRate, LastAt: best.LastAt,
+			Tokens: best.BestTokens, Rate: best.BestRate, RateCounted: best.BestRateCounted, LastAt: best.LastAt,
 		})
 	}
 	return out
@@ -81,6 +82,9 @@ const (
 	// %[1]s the unit, %[2]s its reference commit, %[3]s the direction, %[4]d the model's share (%),
 	// %[5]d units whose kernels its runner launched, %[6]d tokens agreeing, %[7].2f tok/s, %[8]s when
 	otherAgreedLineFmt = "  %[1]s (reference commit %[2]s): %[3]s — its runner took in %[4]d%% of the model and launched kernels of %[5]d unit(s); %[6]d generated token(s) agreed, at %.2[7]f tok/s [last run %[8]s]\n"
+	// a direction whose rate was measured before the probe counted the launches at its runner's
+	// token lines: %[1]s to %[6]d as otherAgreedLineFmt, %[7]s when
+	otherAgreedUncountedFmt = "  %[1]s (reference commit %[2]s): %[3]s — its runner took in %[4]d%% of the model and launched kernels of %[5]d unit(s); %[6]d generated token(s) agreed; its rate was measured without the kernel launches at its token lines counted, and is not given [last run %[7]s]\n"
 	// %[1]s this unit, %[2]d the units, %[3]s their lines
 	otherAgreedLogFmt = "dev_from_theorems: integration unit %[1]s: %[2]d other reference commit(s)' integration unit(s) whose tokens agreed, given: %[3]s"
 )
@@ -104,6 +108,12 @@ func otherAgreedLine(o otherAgreed) string {
 	at := "not measured"
 	if !o.LastAt.IsZero() {
 		at = o.LastAt.UTC().Format("01/02 15:04:05")
+	}
+	// 12/20 05:26:28 uintegration07b4a6263ab9 was given uintegratione5509707730d's
+	// build/generate_model at 102830.62 tok/s beside generate_cli's 5.57 and 5.49: a rate timed
+	// over 64 lines printed in 0.61 ms after the generating
+	if !o.RateCounted {
+		return fmt.Sprintf(otherAgreedUncountedFmt, o.Unit, o.Ref, o.Key, o.TookPermille/10, o.Units, o.Tokens, at)
 	}
 	return fmt.Sprintf(otherAgreedLineFmt, o.Unit, o.Ref, o.Key, o.TookPermille/10, o.Units, o.Tokens, o.Rate, at)
 }

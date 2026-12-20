@@ -16,7 +16,7 @@ func writeOtherBooks(t *testing.T) string {
 	dir := t.TempDir()
 	at := time.Date(2026, 12, 11, 8, 55, 17, 0, time.UTC)
 	agreed := &DirectionBook{Unit: "uintegration01529aaa82b9", Dirs: map[string]*DirectionStat{
-		"build/generate_cli [port]":   {Key: "build/generate_cli [port]", LastAt: at, BestTookPermille: 1000, BestUnits: 12, BestTokens: 7, BestRate: 5.57},
+		"build/generate_cli [port]":   {Key: "build/generate_cli [port]", LastAt: at, BestTookPermille: 1000, BestUnits: 12, BestTokens: 7, BestRate: 5.57, BestRateCounted: true},
 		"pytools/e2e_infer.py [port]": {Key: "pytools/e2e_infer.py [port]", BestTookPermille: 400},
 	}}
 	none := &DirectionBook{Unit: "uintegrationaaaaaaaaaaaa", Dirs: map[string]*DirectionStat{
@@ -387,5 +387,24 @@ func TestTheSpreadIsThatOfTheRunsOfOneTree(t *testing.T) {
 	share, text := lifeRateShare(tr, 13)
 	if share < 0.044 || share > 0.046 || !strings.Contains(text, "ran 4.70 to 4.92 tok/s, 4.5% apart") {
 		t.Fatalf("%v %q", share, text)
+	}
+}
+
+// TestARateNotCountedIsNotGivenToAnotherUnit: a direction book whose rate was measured before the
+// probe counted the launches at the runner's token lines gives its tokens, not its rate. 12/20
+// 05:26:28 uintegration07b4a6263ab9 was given uintegratione5509707730d's build/generate_model at
+// 102830.62 tok/s, timed over 64 lines printed in 0.61 ms after the generating.
+func TestARateNotCountedIsNotGivenToAnotherUnit(t *testing.T) {
+	dir := t.TempDir()
+	at := time.Date(2026, 12, 17, 16, 11, 45, 0, time.UTC)
+	b := &DirectionBook{Unit: "uintegratione5509707730d", Dirs: map[string]*DirectionStat{
+		"build/generate_model [port]": {Key: "build/generate_model [port]", LastAt: at, BestTookPermille: 1000, BestUnits: 23, BestTokens: 64, BestRate: 102830.62},
+	}}
+	if err := writeDirections(dir, b); err != nil {
+		t.Fatal(err)
+	}
+	got := otherAgreedBlock(otherAgreedDirections(dir, "uintegration07b4a6263ab9"), "")
+	if strings.Contains(got, "102830") || !strings.Contains(got, "64 generated token(s) agreed; its rate was measured without the kernel launches at its token lines counted, and is not given") {
+		t.Fatalf("%s", got)
 	}
 }
