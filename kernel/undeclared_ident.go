@@ -22,7 +22,12 @@ var (
 	// a name used and not declared, or a type named and not declared: 12/07 09:31:07
 	// src/driver/q35_gdn.cu:1:29 failed with "unknown type name 'GdnState'", and nothing was
 	// looked up for it
-	undeclaredRe = regexp.MustCompile(`error: (?:use of undeclared identifier|unknown type name) '([A-Za-z_][A-Za-z0-9_]*)'`)
+	//
+	// A name the compiler looks up in a namespace and finds no declaration of is one too: 12/20
+	// 07:22:25 to 08:33:40 src/driver/generate_cli.cpp failed eight times with "no member named
+	// 'genmodel' in namespace 'baloon'", include/baloon/model_weights.hpp declaring that namespace,
+	// and nothing was looked up for it
+	undeclaredRe = regexp.MustCompile(`error: (?:(?:use of undeclared identifier|unknown type name) '([A-Za-z_][A-Za-z0-9_]*)'|no member named '([A-Za-z_][A-Za-z0-9_]*)' in namespace '[A-Za-z_][A-Za-z0-9_:]*')`)
 	ifOpenRe     = regexp.MustCompile(`^\s*#\s*(if|ifdef|ifndef)\b\s*(.*)$`)
 	ifElseRe     = regexp.MustCompile(`^\s*#\s*(else|elif)\b\s*(.*)$`)
 	ifEndRe      = regexp.MustCompile(`^\s*#\s*endif\b`)
@@ -56,9 +61,10 @@ func undeclaredNames(out string) []string {
 	var names []string
 	seen := map[string]bool{}
 	for _, m := range undeclaredRe.FindAllStringSubmatch(out, -1) {
-		if !seen[m[1]] {
-			seen[m[1]] = true
-			names = append(names, m[1])
+		name := m[1] + m[2]
+		if !seen[name] {
+			seen[name] = true
+			names = append(names, name)
 		}
 	}
 	return names
@@ -337,7 +343,7 @@ func undeclaredOnceWritten(unitID, out string) string {
 }
 
 // undeclaredUseRe: an error line calling a name undeclared, with its file and line.
-var undeclaredUseRe = regexp.MustCompile(`(?m)^\s*(\S+?):(\d+):\d+: error: (?:use of undeclared identifier|unknown type name) '([A-Za-z_][A-Za-z0-9_]*)'`)
+var undeclaredUseRe = regexp.MustCompile(`(?m)^\s*(\S+?):(\d+):\d+: error: (?:(?:use of undeclared identifier|unknown type name) '([A-Za-z_][A-Za-z0-9_]*)'|no member named '([A-Za-z_][A-Za-z0-9_]*)' in namespace '[A-Za-z_][A-Za-z0-9_:]*')`)
 
 type undeclaredUse struct {
 	file string
@@ -348,14 +354,15 @@ type undeclaredUse struct {
 func undeclaredUses(out string) map[string]undeclaredUse {
 	uses := map[string]undeclaredUse{}
 	for _, m := range undeclaredUseRe.FindAllStringSubmatch(out, -1) {
-		if _, ok := uses[m[3]]; ok {
+		name := m[3] + m[4]
+		if _, ok := uses[name]; ok {
 			continue
 		}
 		n, err := strconv.Atoi(m[2])
 		if err != nil {
 			continue
 		}
-		uses[m[3]] = undeclaredUse{filepath.ToSlash(m[1]), n}
+		uses[name] = undeclaredUse{filepath.ToSlash(m[1]), n}
 	}
 	return uses
 }

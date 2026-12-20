@@ -179,3 +179,20 @@ func TestThePlacesThatDeclareAnUndeclaredNameComeFirstAndNoneIsSaid(t *testing.T
 		t.Fatalf("a call said to declare it:\n%s", got)
 	}
 }
+
+// TestANameNoNamespaceMemberIsFoundIsLookedUp: "no member named 'X' in namespace 'Y'" names X as
+// a name the compiler finds no declaration of, with the file and line it failed at. 12/20
+// 07:22:25 to 08:33:40 src/driver/generate_cli.cpp failed eight times on 'genmodel' in namespace
+// 'baloon', and nothing was looked up for it.
+func TestANameNoNamespaceMemberIsFoundIsLookedUp(t *testing.T) {
+	out := "src/driver/generate_cli.cpp:46:14: error: use of undeclared identifier 'generate'; did you mean 'baloon::generate'?\n" +
+		"src/driver/generate_cli.cpp:49:17: error: no member named 'genmodel' in namespace 'baloon'\n" +
+		"src/driver/generate_cli.cpp:50:17: error: no member named 'genmodel' in namespace 'baloon'\n" +
+		"src/x.cpp:3:5: error: no member named 'size' in 'struct Foo'\n"
+	if got := undeclaredNames(out); strings.Join(got, ",") != "generate,genmodel" {
+		t.Fatalf("names %q", got)
+	}
+	if u := undeclaredUses(out)["genmodel"]; u.file != "src/driver/generate_cli.cpp" || u.line != 49 {
+		t.Fatalf("use %+v", u)
+	}
+}
