@@ -36,8 +36,10 @@ func PortMapPath(unitID string) string { return fmt.Sprintf(portMapPathFmt, unit
 const (
 	// the gate passes when every one has a counterpart: 11/26 15:44 the embed part wrote "141
 	// missing → port_incomplete passes", below a threshold it took to be "about 144"
-	gatePortFmt         = "port_incomplete: %[1]d of the %[2]d definitions of the unit's reference files have no counterpart, and the gate passes when every one has:\n%[3]s"
-	portRenamedFmt      = "  %[1]s %[2]s → %[3]s:%[4]s: the counterpart is named %[4]s, the reference's definition %[2]s"
+	gatePortFmt    = "port_incomplete: %[1]d of the %[2]d definitions of the unit's reference files have no counterpart, and the gate passes when every one has:\n%[3]s"
+	portRenamedFmt = "  %[1]s %[2]s → %[3]s:%[4]s: the counterpart is named %[4]s, the reference's definition %[2]s"
+	// %[5]s the other name the alias or macro gives, %[6]s how it is written
+	portAliasOnlyFmt    = "  %[1]s %[2]s → %[3]s:%[4]s: %[4]s there only names %[5]s (%[6]s) — the counterpart is %[5]s, the reference's definition %[2]s"
 	portNoLineFmt       = "  %[1]s %[2]s %[3]s: no line in %[4]s"
 	portNoFileFmt       = "  %[1]s %[2]s → %[3]s: no such file"
 	portNotDefinedFmt   = "  %[1]s %[2]s → %[3]s:%[4]s: not defined in that file"
@@ -48,6 +50,40 @@ const (
 	portChecklistLine   = "%[1]s\t%[2]s\t%[3]s\n"
 	portChecklistFooter = "%[1]d definitions. the kernel reads every line and checks the name is defined in the file it names.\n"
 )
+
+// aliasOnlyIn: when every definition of name in file (of that text) is an alias or a macro that
+// gives another single name — `using name = other;`, `typedef other name;`, `#define name other`
+// — that other name and the line giving it; "" otherwise. 12/21 06:33:15 the integration unit's
+// tests/k60_integration/qsa_parity.cu defined IgDev, IgAlt, IgRefCache and ig_check, and gave the
+// reference's names to them with `using Dev = IgDev;`, `#define check ig_check` and five more
+// ("reference-name aliases"), which port_incomplete counted as Dev, check, … defined there.
+func aliasOnlyIn(file, text, name string) (target, how string) {
+	any := false
+	for _, s := range SymbolsOf(file, text) {
+		if symbolBase(s.Name) != name {
+			continue
+		}
+		if s.Kind != "alias" && s.Kind != "macro" {
+			return "", ""
+		}
+		any = true
+	}
+	if !any {
+		return "", ""
+	}
+	n := regexp.QuoteMeta(name)
+	id := `((?:::)?[A-Za-z_][A-Za-z0-9_]*(?:::[A-Za-z_][A-Za-z0-9_]*)*)`
+	for _, re := range []*regexp.Regexp{
+		regexp.MustCompile(`(?m)^[ \t]*using[ \t]+` + n + `[ \t]*=[ \t]*(?:typename[ \t]+)?` + id + `[ \t]*;`),
+		regexp.MustCompile(`(?m)^[ \t]*typedef[ \t]+(?:struct[ \t]+|class[ \t]+)?` + id + `[ \t]+` + n + `[ \t]*;`),
+		regexp.MustCompile(`(?m)^[ \t]*#[ \t]*define[ \t]+` + n + `[ \t]+` + id + `[ \t]*$`),
+	} {
+		if m := re.FindStringSubmatch(stripCComments(text)); m != nil && symbolBase(m[1]) != name {
+			return m[1], strings.TrimSpace(m[0])
+		}
+	}
+	return "", ""
+}
 
 // portEntry is one line of a port map.
 type portEntry struct{ refFile, refName, file, name string }
@@ -116,6 +152,8 @@ func portMissing(ws, unitID string, syms []RefSymbol) []string {
 				out = append(out, fmt.Sprintf(portNoFileFmt, s.File, s.Name, e.file))
 			} else if !def {
 				out = append(out, fmt.Sprintf(portNotDefinedFmt, s.File, s.Name, e.file, e.name))
+			} else if tgt, how := aliasOnlyIn(e.file, texts[e.file], symbolBase(e.name)); sameName && s.Kind != "alias" && s.Kind != "macro" && tgt != "" {
+				out = append(out, fmt.Sprintf(portAliasOnlyFmt, s.File, s.Name, e.file, e.name, tgt, how))
 			} else if sameName && symbolBase(e.name) != symbolBase(s.Name) {
 				out = append(out, fmt.Sprintf(portRenamedFmt, s.File, s.Name, e.file, e.name))
 			} else if sameName && s.Kind != "kernel" && symbolBase(e.name) != "main" && staticUncalled(stripCComments(texts[e.file]), symbolBase(e.name)) {

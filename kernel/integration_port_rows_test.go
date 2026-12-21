@@ -1248,3 +1248,48 @@ func TestAScriptLineNamingTokSWithNoNumberWritesNoRate(t *testing.T) {
 		t.Fatalf("%q", got)
 	}
 }
+
+// TestAnAliasOfAnotherNameIsNotTheIntegrationUnitsCounterpart: in the integration unit a
+// reference definition whose counterpart is only an alias or a macro giving another name is not
+// ported under its name; a reference alias, or a real definition beside the alias, is. 12/21
+// 06:33:15 tests/k60_integration/qsa_parity.cu gave Dev, check and RefCache to IgDev, ig_check
+// and IgRefCache with `using Dev = IgDev;`, `#define check ig_check`, ….
+func TestAnAliasOfAnotherNameIsNotTheIntegrationUnitsCounterpart(t *testing.T) {
+	integrationAnswers["uint"] = IntegrationModelPlan{Ops: []IntegrationOp{{Group: "g", Unit: "pA", Kernel: "k"}}}
+	t.Cleanup(func() { delete(integrationAnswers, "uint") })
+	ws := t.TempDir()
+	putTree(t, ws, map[string]string{
+		".einsteinOS/port/uint.tsv": "src/kernels/qsa_parity.cpp\tDev\ttests/k60_integration/qsa_parity.cu\tDev\n" +
+			"src/kernels/qsa_parity.cpp\tcheck\ttests/k60_integration/qsa_parity.cu\tcheck\n" +
+			"src/kernels/qsa_parity.cpp\tRefCache\ttests/k60_integration/qsa_parity.cu\tRefCache\n" +
+			"src/kernels/qsa_parity.cpp\tReal\ttests/k60_integration/qsa_parity.cu\tReal\n" +
+			"src/kernels/qsa_parity.cpp\tF32\ttests/k60_integration/qsa_parity.cu\tF32\n",
+		"tests/k60_integration/qsa_parity.cu": "struct IgDev { int x; };\nstruct IgRefCache { int y; };\nstatic void ig_check(bool ok) { (void)ok; }\n" +
+			"// uintegration07b4a6263ab9: reference-name aliases\nusing Dev = IgDev;\n#define check ig_check\ntypedef IgRefCache RefCache;\n" +
+			"struct Real { int z; };\nusing F32 = float;\nint main() { check(true); Dev d; RefCache r; Real q; (void)d; (void)r; (void)q; }\n",
+	})
+	syms := []RefSymbol{
+		{File: "src/kernels/qsa_parity.cpp", Name: "Dev", Kind: "type"},
+		{File: "src/kernels/qsa_parity.cpp", Name: "check", Kind: "func"},
+		{File: "src/kernels/qsa_parity.cpp", Name: "RefCache", Kind: "type"},
+		{File: "src/kernels/qsa_parity.cpp", Name: "Real", Kind: "type"},
+		{File: "src/kernels/qsa_parity.cpp", Name: "F32", Kind: "alias"},
+	}
+	got := strings.Join(portMissing(ws, "uint", syms), "\n")
+	for _, w := range []string{
+		"  src/kernels/qsa_parity.cpp Dev → tests/k60_integration/qsa_parity.cu:Dev: Dev there only names IgDev (using Dev = IgDev;) — the counterpart is IgDev, the reference's definition Dev",
+		"  src/kernels/qsa_parity.cpp check → tests/k60_integration/qsa_parity.cu:check: check there only names ig_check (#define check ig_check)",
+		"RefCache there only names IgRefCache (typedef IgRefCache RefCache;)",
+	} {
+		if !strings.Contains(got, w) {
+			t.Fatalf("missing %q in\n%s", w, got)
+		}
+	}
+	if strings.Contains(got, " Real ") || strings.Contains(got, " F32 ") {
+		t.Fatalf("a real definition or a reference alias judged:\n%s", got)
+	}
+	delete(integrationAnswers, "uint")
+	if got := portMissing(ws, "uint", syms); len(got) != 0 {
+		t.Fatalf("another unit is judged by it: %q", got)
+	}
+}
