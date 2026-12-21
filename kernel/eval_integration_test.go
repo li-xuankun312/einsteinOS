@@ -111,3 +111,25 @@ func TestTheIntegrationRunsThePortOnTheModel(t *testing.T) {
 		t.Fatalf("both rates: %q %s", k, txt)
 	}
 }
+
+// TestAGateBeforeTheRateCarriesTheRunsMissingRate: when a gate before the rate's fails and the
+// run has no measured rate either, both texts go back; a gate after it, or a run with a rate,
+// carries nothing more. 12/21 16:16:32 integration_e2e_loader_not_port went back without the
+// fact that build/generate_cli had printed no generated token ids.
+func TestAGateBeforeTheRateCarriesTheRunsMissingRate(t *testing.T) {
+	pass := func() (string, string) { return "", "" }
+	fail := func(k string) func() (string, string) { return func() (string, string) { return k, k + ": text" } }
+	gates := []func() (string, string){pass, fail("integration_e2e_loader_not_port"), fail("integration_e2e_unmeasured"), fail("integration_wrong_tokens")}
+	k, txt := e2eFirstGate(gates, 2)
+	if k != "integration_e2e_loader_not_port" || !strings.Contains(txt, "integration_e2e_loader_not_port: text\n[THE SAME RUN HAS NO RATE THE KERNEL MEASURED EITHER — measured]\nintegration_e2e_unmeasured: text") {
+		t.Fatalf("%s %q", k, txt)
+	}
+	gates[2] = pass
+	if _, txt := e2eFirstGate(gates, 2); strings.Contains(txt, "NO RATE") {
+		t.Fatalf("a run with a rate carried it: %q", txt)
+	}
+	gates[1], gates[2] = pass, fail("integration_e2e_unmeasured")
+	if k, txt := e2eFirstGate(gates, 2); k != "integration_e2e_unmeasured" || strings.Contains(txt, "NO RATE") {
+		t.Fatalf("the rate gate itself carried itself: %s %q", k, txt)
+	}
+}

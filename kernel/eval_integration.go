@@ -369,7 +369,7 @@ const evalE2EGateTextMax = 4000
 // process, every shard), has the kernel's measured rate, followed the reference, printed its
 // tokens, and generated what the model's own implementation does.
 func e2eGates(repo, sha, ws, unitID string, br EvalBenchRun, prev *EvalRecord) (string, string) {
-	for _, g := range []func() (string, string){
+	gates := []func() (string, string){
 		func() (string, string) { return e2eGateTheory(unitID, br) },
 		func() (string, string) { return e2eMachineGate(br) },
 		func() (string, string) { return e2eOtherImplGate(br, e2eModelNames()) },
@@ -382,10 +382,34 @@ func e2eGates(repo, sha, ws, unitID string, br EvalBenchRun, prev *EvalRecord) (
 		func() (string, string) { return e2eUnchangedSince(repo, sha, ws, br, prev) },
 		func() (string, string) { return e2eTokensGate(br) },
 		func() (string, string) { return evalCorrectGate(br, evalModel()) },
-	} {
-		if k, t := g(); k != "" {
-			return k, t
+	}
+	return e2eFirstGate(gates, e2eRateGateAt)
+}
+
+// e2eRateGateAt: where e2eGates checks the kernel's measured rate.
+const e2eRateGateAt = 8
+
+// %[1]s the rate gate's text
+const e2eAlsoRateFmt = "\n[THE SAME RUN HAS NO RATE THE KERNEL MEASURED EITHER — measured]\n%[1]s"
+
+// e2eFirstGate: the first of gates that fails; when it comes before the rate's (rateAt) and the
+// run has no measured rate either, with the rate gate's text after its own — the run's output
+// and why there is no rate being facts of the same run. 12/21 16:16:32 the integration unit was
+// given integration_e2e_loader_not_port (linear_attn.norm.weight with none of its ported kernels
+// launched) and not that build/generate_cli had printed no generated token ids at all, its rate
+// 0.00 tok/s and 0 metric(s), where its runs since 13:50 had printed 64.
+func e2eFirstGate(gates []func() (string, string), rateAt int) (string, string) {
+	for i, g := range gates {
+		k, t := g()
+		if k == "" {
+			continue
 		}
+		if i < rateAt && rateAt < len(gates) {
+			if rk, rt := gates[rateAt](); rk != "" {
+				t += fmt.Sprintf(e2eAlsoRateFmt, rt)
+			}
+		}
+		return k, t
 	}
 	return "", ""
 }
