@@ -264,3 +264,34 @@ func TestANameNoGlobalMemberIsFoundIsLookedUp(t *testing.T) {
 		t.Fatalf("use %+v", u)
 	}
 }
+
+// TestThePlaceInTheNamespaceTheCompilerSuggestsComesFirst: when the compiler suggests a qualified
+// name of the same name ("did you mean 'baloon::genmodel::init'"), the places declaring the name
+// inside that namespace come before class members of the same name, and are said to be in it.
+// 12/21 06:05:32 init was given as four class members, and generate_model.hpp:11 was not among
+// them.
+func TestThePlaceInTheNamespaceTheCompilerSuggestsComesFirst(t *testing.T) {
+	ws := t.TempDir()
+	os.MkdirAll(filepath.Join(ws, "include/baloon"), 0o755)
+	os.MkdirAll(filepath.Join(ws, "src/driver"), 0o755)
+	for _, f := range []string{"core_device", "core_pinned", "core_prefill", "core_session", "core_x"} {
+		os.WriteFile(filepath.Join(ws, "include/baloon/"+f+".hpp"), []byte("#pragma once\nstruct S {\n  bool init(unsigned long c);\n};\n"), 0o644)
+	}
+	os.WriteFile(filepath.Join(ws, "include/baloon/generate_model.hpp"), []byte("#pragma once\n#include <string>\nnamespace baloon { namespace genmodel {\nvoid init(const std::string& dir, int maxctx);\n}}\n"), 0o644)
+	os.WriteFile(filepath.Join(ws, "src/driver/generate_cli.cpp"), []byte("#include \"baloon/generate_model.hpp\"\nint main() { ::init(\"m\", 8); }\n"), 0o644)
+	out := "src/driver/generate_cli.cpp:2:14: error: no member named 'init' in the global namespace; did you mean 'baloon::genmodel::init'?\n"
+	if got := undeclaredSuggested(out); got["init"] != "genmodel" {
+		t.Fatalf("suggested %v", got)
+	}
+	got := undeclaredNear(ws, out)
+	i := strings.Index(got, "include/baloon/generate_model.hpp:4:")
+	if i < 0 || strings.Index(got, "core_") < i {
+		t.Fatalf("the place in baloon::genmodel is not first:\n%s", got)
+	}
+	if !strings.Contains(got, `in namespace genmodel, the one the compiler's "did you mean" names`) {
+		t.Fatalf("not said to be in the namespace:\n%s", got)
+	}
+	if strings.Contains(got, "does not #include this file itself;") && strings.Index(got, "does not #include this file itself;") < strings.Index(got, "core_") {
+		t.Fatalf("an included header said not included:\n%s", got)
+	}
+}

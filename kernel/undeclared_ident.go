@@ -58,6 +58,8 @@ const (
 	// %[1]s the file the compiler calls the name undeclared in, %[2]s the files its own #include
 	// lines name
 	undeclaredNotIncludedFmt = "      %[1]s, where the compiler calls it undeclared, does not #include this file itself; its #include lines name: %[2]s\n"
+	// %[1]s the namespace the compiler's "did you mean" names the name in
+	undeclaredSuggestedFmt = "      in namespace %[1]s, the one the compiler's \"did you mean\" names\n"
 	// %[1]s the file, its #include lines given above
 	undeclaredNotIncludedAgainFmt = "      %[1]s does not #include this file itself either\n"
 	// %[1]d the places
@@ -207,6 +209,7 @@ func undeclaredNear(ws, out string) string {
 		return ""
 	}
 	uses := undeclaredUses(out)
+	suggested := undeclaredSuggested(out)
 	var b strings.Builder
 	for i, name := range names {
 		if i == undeclaredNamesMax {
@@ -215,6 +218,10 @@ func undeclaredNear(ws, out string) string {
 		b.WriteString(fmt.Sprintf(undeclaredHeadFmt, name))
 		listed := false // the failing file's #include lines given once for the name
 		defs := defsOfName(ws, name)
+		ns := suggested[name]
+		if ns != "" {
+			defs = defsInNamespaceFirst(ws, defs, ns)
+		}
 		if len(defs) == 0 {
 			b.WriteString(fmt.Sprintf(undeclaredNoneFmt, name))
 			continue
@@ -233,6 +240,9 @@ func undeclaredNear(ws, out string) string {
 			if len(d.under) > 0 {
 				b.WriteString(fmt.Sprintf(undeclaredUnderFmt, strings.Join(d.under, ", then ")))
 			}
+			if d.declares && ns != "" && fileOpensNamespaceBefore(ws, d.file, ns, d.n) {
+				b.WriteString(fmt.Sprintf(undeclaredSuggestedFmt, ns))
+			}
 			if d.declares {
 				b.WriteString(undeclaredDeclaresFmt)
 				if at, ok := uses[name]; ok {
@@ -247,6 +257,60 @@ func undeclaredNear(ws, out string) string {
 		}
 	}
 	return fmt.Sprintf(undeclaredNearFmt, b.String())
+}
+
+// undeclaredSuggestRe: clang's "did you mean 'a::b::name'" after an error on name.
+var undeclaredSuggestRe = regexp.MustCompile(`error: [^\n]*'([A-Za-z_][A-Za-z0-9_]*)'[^\n]*; did you mean '((?:[A-Za-z_][A-Za-z0-9_]*::)+)([A-Za-z_][A-Za-z0-9_]*)'`)
+
+// undeclaredSuggested: for each name the compiler calls undeclared and suggests a qualified name of
+// the same name for, the innermost namespace of that suggestion. 12/21 06:05:32 "no member named
+// 'init' in the global namespace; did you mean 'baloon::genmodel::init'?": the places listed for
+// init were four class members (core_device.hpp, core_pinned.hpp, ...), and
+// include/baloon/generate_model.hpp:11, declaring baloon::genmodel::init, was not among them.
+func undeclaredSuggested(out string) map[string]string {
+	got := map[string]string{}
+	for _, m := range undeclaredSuggestRe.FindAllStringSubmatch(out, -1) {
+		if m[1] != m[3] {
+			continue
+		}
+		q := strings.Split(strings.TrimSuffix(m[2], "::"), "::")
+		if _, ok := got[m[1]]; !ok {
+			got[m[1]] = q[len(q)-1]
+		}
+	}
+	return got
+}
+
+// fileOpensNamespaceBefore: file (of the workspace) opens "namespace ns" at or before line n.
+func fileOpensNamespaceBefore(ws, file, ns string, n int) bool {
+	raw, err := os.ReadFile(filepath.Join(ws, file))
+	if err != nil {
+		return false
+	}
+	re := regexp.MustCompile(`\bnamespace\s+(?:[A-Za-z_][A-Za-z0-9_]*::)*` + regexp.QuoteMeta(ns) + `\b`)
+	for i, l := range strings.Split(string(raw), "\n") {
+		if i >= n {
+			break
+		}
+		if re.MatchString(l) {
+			return true
+		}
+	}
+	return false
+}
+
+// defsInNamespaceFirst: defs with the places that declare the name inside namespace ns first, the
+// order otherwise kept.
+func defsInNamespaceFirst(ws string, defs []identDef, ns string) []identDef {
+	var in, rest []identDef
+	for _, d := range defs {
+		if d.declares && fileOpensNamespaceBefore(ws, d.file, ns, d.n) {
+			in = append(in, d)
+		} else {
+			rest = append(rest, d)
+		}
+	}
+	return append(in, rest...)
 }
 
 var includeLineRe = regexp.MustCompile(`^\s*#\s*include\s*["<]([^">]+)[">]`)
