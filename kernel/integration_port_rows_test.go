@@ -1293,3 +1293,25 @@ func TestAnAliasOfAnotherNameIsNotTheIntegrationUnitsCounterpart(t *testing.T) {
 		t.Fatalf("another unit is judged by it: %q", got)
 	}
 }
+
+// TestANameNotDefinedInTheRowsFileButInAFileItIncludesIsSaid: a reference name the row's file does
+// not define, a file it #includes does, is given with that file and line. 12/21 06:33:15
+// tests/k60_integration/qsa_parity.cu:Dev was not defined there; the file includes
+// ../gpu_unit7/test_ilu_qsa.cu, whose line 27 is `struct Dev {`.
+func TestANameNotDefinedInTheRowsFileButInAFileItIncludesIsSaid(t *testing.T) {
+	ws := t.TempDir()
+	putTree(t, ws, map[string]string{
+		".einsteinOS/port/uint.tsv": "src/kernels/qsa_parity.cpp\tDev\ttests/k60_integration/qsa_parity.cu\tDev\n" +
+			"src/kernels/qsa_parity.cpp\tAlt\ttests/k60_integration/qsa_parity.cu\tAlt\n",
+		"tests/k60_integration/qsa_parity.cu": "#include <cstdio>\n#include \"../gpu_unit7/test_ilu_qsa.cu\"\nint main() { Dev d; (void)d; }\n",
+		"tests/gpu_unit7/test_ilu_qsa.cu":     "#include <vector>\n\nstruct Dev {\n  int x;\n};\n",
+	})
+	syms := []RefSymbol{{File: "src/kernels/qsa_parity.cpp", Name: "Dev", Kind: "type"}, {File: "src/kernels/qsa_parity.cpp", Name: "Alt", Kind: "type"}}
+	got := strings.Join(portMissing(ws, "uint", syms), "\n")
+	want := "  src/kernels/qsa_parity.cpp Dev → tests/k60_integration/qsa_parity.cu:Dev: not defined in that file\n" +
+		"    tests/k60_integration/qsa_parity.cu #includes tests/gpu_unit7/test_ilu_qsa.cu, which defines Dev at its line 3\n" +
+		"  src/kernels/qsa_parity.cpp Alt → tests/k60_integration/qsa_parity.cu:Alt: not defined in that file"
+	if got != want {
+		t.Fatalf("got\n%s", got)
+	}
+}

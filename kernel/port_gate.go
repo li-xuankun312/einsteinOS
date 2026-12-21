@@ -39,17 +39,69 @@ const (
 	gatePortFmt    = "port_incomplete: %[1]d of the %[2]d definitions of the unit's reference files have no counterpart, and the gate passes when every one has:\n%[3]s"
 	portRenamedFmt = "  %[1]s %[2]s → %[3]s:%[4]s: the counterpart is named %[4]s, the reference's definition %[2]s"
 	// %[5]s the other name the alias or macro gives, %[6]s how it is written
-	portAliasOnlyFmt    = "  %[1]s %[2]s → %[3]s:%[4]s: %[4]s there only names %[5]s (%[6]s) — the counterpart is %[5]s, the reference's definition %[2]s"
-	portNoLineFmt       = "  %[1]s %[2]s %[3]s: no line in %[4]s"
-	portNoFileFmt       = "  %[1]s %[2]s → %[3]s: no such file"
-	portNotDefinedFmt   = "  %[1]s %[2]s → %[3]s:%[4]s: not defined in that file"
-	portUncalledFmt     = "  %[1]s %[2]s → %[3]s:%[4]s: defined static there and named nowhere else in that file — no code calls it"
-	portKernelNoBodyFmt = "  %[1]s kernel %[2]s → %[3]s:%[4]s: only declared there — a kernel's counterpart is a __global__ kernel with a body"
-	portNotKernelFmt    = "  %[1]s kernel %[2]s → %[3]s:%[4]s: defined there, but not as a __global__ kernel of a .cu/.cuh file — a host function about a kernel is not its port"
-	portChecklistHead   = "[PORT — measured from %[1]s at %[2]s] the unit passes only when every definition below has a counterpart, listed in %[3]s as:\n<reference file>\\t<reference name>\\t<file in this repo>\\t<name defined there>\n"
-	portChecklistLine   = "%[1]s\t%[2]s\t%[3]s\n"
-	portChecklistFooter = "%[1]d definitions. the kernel reads every line and checks the name is defined in the file it names.\n"
+	portAliasOnlyFmt  = "  %[1]s %[2]s → %[3]s:%[4]s: %[4]s there only names %[5]s (%[6]s) — the counterpart is %[5]s, the reference's definition %[2]s"
+	portNoLineFmt     = "  %[1]s %[2]s %[3]s: no line in %[4]s"
+	portNoFileFmt     = "  %[1]s %[2]s → %[3]s: no such file"
+	portNotDefinedFmt = "  %[1]s %[2]s → %[3]s:%[4]s: not defined in that file"
+	// %[1]s the file the row names, %[2]s the file it includes, %[3]d the line there, %[4]s the name
+	portDefinedThroughFmt = "    %[1]s #includes %[2]s, which defines %[4]s at its line %[3]d"
+	portUncalledFmt       = "  %[1]s %[2]s → %[3]s:%[4]s: defined static there and named nowhere else in that file — no code calls it"
+	portKernelNoBodyFmt   = "  %[1]s kernel %[2]s → %[3]s:%[4]s: only declared there — a kernel's counterpart is a __global__ kernel with a body"
+	portNotKernelFmt      = "  %[1]s kernel %[2]s → %[3]s:%[4]s: defined there, but not as a __global__ kernel of a .cu/.cuh file — a host function about a kernel is not its port"
+	portChecklistHead     = "[PORT — measured from %[1]s at %[2]s] the unit passes only when every definition below has a counterpart, listed in %[3]s as:\n<reference file>\\t<reference name>\\t<file in this repo>\\t<name defined there>\n"
+	portChecklistLine     = "%[1]s\t%[2]s\t%[3]s\n"
+	portChecklistFooter   = "%[1]d definitions. the kernel reads every line and checks the name is defined in the file it names.\n"
 )
+
+// definedThroughInclude: a file of the workspace that file names on a quoted #include line
+// (resolved from file's directory, the workspace's root and include/) and that defines name, with
+// the line it defines it at; "" when none does. 12/21 06:33:15 port_incomplete gave
+// tests/k60_integration/qsa_parity.cu:Dev as not defined there, and its compile then failed on
+// "redefinition of 'Dev'": the file includes ../gpu_unit7/test_ilu_qsa.cu, whose line 27 is
+// `struct Dev {`.
+func definedThroughInclude(ws, file, name string) (string, int) {
+	raw, err := os.ReadFile(filepath.Join(ws, file))
+	if err != nil {
+		return "", 0
+	}
+	for _, l := range strings.Split(string(raw), "\n") {
+		m := quotedIncludeRe.FindStringSubmatch(l)
+		if m == nil {
+			continue
+		}
+		for _, base := range []string{path.Dir(file), ".", "include"} {
+			inc := path.Clean(path.Join(base, m[1]))
+			if strings.HasPrefix(inc, "..") {
+				continue
+			}
+			b, err := os.ReadFile(filepath.Join(ws, filepath.FromSlash(inc)))
+			if err != nil {
+				continue
+			}
+			defines := false
+			for _, s := range SymbolsOf(inc, string(b)) {
+				if symbolBase(s.Name) == name {
+					defines = true
+					break
+				}
+			}
+			if !defines {
+				break
+			}
+			for i, il := range strings.Split(string(b), "\n") {
+				for _, s := range SymbolsOf(inc, il) {
+					if symbolBase(s.Name) == name {
+						return inc, i + 1
+					}
+				}
+			}
+			return inc, 0
+		}
+	}
+	return "", 0
+}
+
+var quotedIncludeRe = regexp.MustCompile(`^\s*#\s*include\s*"([^"]+)"`)
 
 // aliasOnlyIn: when every definition of name in file (of that text) is an alias or a macro that
 // gives another single name — `using name = other;`, `typedef other name;`, `#define name other`
@@ -151,7 +203,11 @@ func portMissing(ws, unitID string, syms []RefSymbol) []string {
 			if !exists {
 				out = append(out, fmt.Sprintf(portNoFileFmt, s.File, s.Name, e.file))
 			} else if !def {
-				out = append(out, fmt.Sprintf(portNotDefinedFmt, s.File, s.Name, e.file, e.name))
+				line := fmt.Sprintf(portNotDefinedFmt, s.File, s.Name, e.file, e.name)
+				if inc, n := definedThroughInclude(ws, e.file, symbolBase(e.name)); inc != "" {
+					line += "\n" + fmt.Sprintf(portDefinedThroughFmt, e.file, inc, n, e.name)
+				}
+				out = append(out, line)
 			} else if tgt, how := aliasOnlyIn(e.file, texts[e.file], symbolBase(e.name)); sameName && s.Kind != "alias" && s.Kind != "macro" && tgt != "" {
 				out = append(out, fmt.Sprintf(portAliasOnlyFmt, s.File, s.Name, e.file, e.name, tgt, how))
 			} else if sameName && symbolBase(e.name) != symbolBase(s.Name) {
