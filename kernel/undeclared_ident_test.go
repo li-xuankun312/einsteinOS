@@ -248,3 +248,19 @@ func TestAHeaderDeclaringANameTheFileDoesNotIncludeIsSaid(t *testing.T) {
 		t.Fatalf("an included header said not included:\n%s", got)
 	}
 }
+
+// TestANameNoGlobalMemberIsFoundIsLookedUp: "no member named 'X' in the global namespace" names
+// X as a name the compiler finds no declaration of. 12/21 06:05:32 and 06:11:51
+// src/driver/generate_cli.cpp failed on ::init, ::reset and ::step, declared in
+// baloon::genmodel, and nothing was looked up for them.
+func TestANameNoGlobalMemberIsFoundIsLookedUp(t *testing.T) {
+	out := "src/driver/generate_cli.cpp:49:9: error: no member named 'init' in the global namespace; did you mean 'baloon::genmodel::init'?\n" +
+		"src/driver/generate_cli.cpp:50:11: error: no member named 'reset' in the global namespace; did you mean 'tzset'?\n" +
+		"src/driver/generate_cli.cpp:54:21: error: no member named 'step' in the global namespace\n"
+	if got := undeclaredNames(out); strings.Join(got, ",") != "init,reset,step" {
+		t.Fatalf("names %q", got)
+	}
+	if u := undeclaredUses(out)["reset"]; u.file != "src/driver/generate_cli.cpp" || u.line != 50 {
+		t.Fatalf("use %+v", u)
+	}
+}

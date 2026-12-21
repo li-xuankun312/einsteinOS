@@ -26,8 +26,11 @@ var (
 	// A name the compiler looks up in a namespace and finds no declaration of is one too: 12/20
 	// 07:22:25 to 08:33:40 src/driver/generate_cli.cpp failed eight times with "no member named
 	// 'genmodel' in namespace 'baloon'", include/baloon/model_weights.hpp declaring that namespace,
-	// and nothing was looked up for it
-	undeclaredRe = regexp.MustCompile(`error: (?:(?:use of undeclared identifier|unknown type name) '([A-Za-z_][A-Za-z0-9_]*)'|no member named '([A-Za-z_][A-Za-z0-9_]*)' in namespace '[A-Za-z_][A-Za-z0-9_:]*')`)
+	// and nothing was looked up for it; and so is one looked up as ::name: 12/21 06:05:32 and
+	// 06:11:51 it failed on "no member named 'init' in the global namespace" ('reset', 'step'),
+	// include/baloon/model_weights.hpp declaring them in baloon::genmodel, and nothing was
+	// looked up for them
+	undeclaredRe = regexp.MustCompile(`error: (?:(?:use of undeclared identifier|unknown type name) '([A-Za-z_][A-Za-z0-9_]*)'|no member named '([A-Za-z_][A-Za-z0-9_]*)' in (?:namespace '[A-Za-z_][A-Za-z0-9_:]*'|the global namespace))`)
 	ifOpenRe     = regexp.MustCompile(`^\s*#\s*(if|ifdef|ifndef)\b\s*(.*)$`)
 	ifElseRe     = regexp.MustCompile(`^\s*#\s*(else|elif)\b\s*(.*)$`)
 	ifEndRe      = regexp.MustCompile(`^\s*#\s*endif\b`)
@@ -406,7 +409,7 @@ func undeclaredOnceWritten(unitID, out string) string {
 }
 
 // undeclaredUseRe: an error line calling a name undeclared, with its file and line.
-var undeclaredUseRe = regexp.MustCompile(`(?m)^\s*(\S+?):(\d+):\d+: error: (?:(?:use of undeclared identifier|unknown type name) '([A-Za-z_][A-Za-z0-9_]*)'|no member named '([A-Za-z_][A-Za-z0-9_]*)' in namespace '[A-Za-z_][A-Za-z0-9_:]*')`)
+var undeclaredUseRe = regexp.MustCompile(`(?m)^\s*(\S+?):(\d+):\d+: error: (?:(?:use of undeclared identifier|unknown type name) '([A-Za-z_][A-Za-z0-9_]*)'|no member named '([A-Za-z_][A-Za-z0-9_]*)' in (?:namespace '[A-Za-z_][A-Za-z0-9_:]*'|the global namespace))`)
 
 type undeclaredUse struct {
 	file string
