@@ -1321,8 +1321,15 @@ func bodiesAlike(a, b []string) float64 {
 	return 2 * float64(prev[len(b)]) / float64(len(a)+len(b))
 }
 
+// scriptRateLineRe: "tok/s" after something on its line that is or becomes a number — a number
+// (not a digit inside a name like e2e), a
+// printf conversion, a format field ({…}), a shell or awk substitution ($…). 12/21 06:27:20
+// e2e.sh:31 `echo "e2e: no real-model backend in this tree …; not reporting any tok/s"` was given
+// as a line writing a rate, beside e2e.sh:25 `printf "%.2f tok/s\n" …`.
+var scriptRateLineRe = regexp.MustCompile(`(?i)(?:(?:^|[^A-Za-z0-9_.])[0-9]|%[-+ #0-9.*]*[a-z]|\{[^}]*\}|\$)[^\n]*?tok/s`)
+
 // scriptRateLines: the lines, comments aside, of the files of the unit's verify directory that
-// write "tok/s", each as <script>:<line>: <text>. 11/27 the integration unit's e2e.sh timed
+// write a rate in "tok/s" (scriptRateLineRe), each as <script>:<line>: <text>. 11/27 the integration unit's e2e.sh timed
 // shared_expert_parity, worked a decode rate out of that time, n_embd and n_layers in an inline
 // python ("dec_ms = ms_per * n_layers / 0.10") and printed "decode: {:.1f} tok/s" and a prefill
 // rate thirty times it, no process of the run printing a generated token.
@@ -1344,7 +1351,7 @@ func scriptRateLines(ws, unitID string) []string {
 		}
 		for i, l := range strings.Split(string(b), "\n") {
 			t := strings.TrimSpace(l)
-			if strings.HasPrefix(t, "#") || strings.HasPrefix(t, "//") || !strings.Contains(strings.ToLower(t), "tok/s") {
+			if strings.HasPrefix(t, "#") || strings.HasPrefix(t, "//") || !scriptRateLineRe.MatchString(t) {
 				continue
 			}
 			out = append(out, fmt.Sprintf("  %s:%d: %s", path.Join(path.Dir(build), e.Name()), i+1, t))

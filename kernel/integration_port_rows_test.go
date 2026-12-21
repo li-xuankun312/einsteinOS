@@ -1228,3 +1228,23 @@ func TestARowCountsByTheReferenceKernelsFileAndName(t *testing.T) {
 		t.Fatalf("%q", refused)
 	}
 }
+
+// TestAScriptLineNamingTokSWithNoNumberWritesNoRate: a line that names tok/s with nothing before it
+// that is or becomes a number writes no rate; printf conversions, format fields and substitutions
+// do. 12/21 06:27:20 e2e.sh:31 `echo "…; not reporting any tok/s"` was given as writing a rate.
+func TestAScriptLineNamingTokSWithNoNumberWritesNoRate(t *testing.T) {
+	ws := t.TempDir()
+	build, _ := devVerifyScripts("uint")
+	dir := path.Dir(build)
+	putTree(t, ws, map[string]string{
+		dir + "/e2e.sh": "printf \"%.2f tok/s\\n\" \"$(python3 -c \"print(1)\")\"\n" +
+			"echo \"e2e: no real-model backend in this tree (only the synthetic generate backend); not reporting any tok/s\"\n" +
+			"echo \"rate: $R tok/s\"\n" +
+			"echo \"decode: 5.5 tok/s\"\n" +
+			"echo \"the kernel measures tok/s from generated: lines\"\n",
+	})
+	got := scriptRateLines(ws, "uint")
+	if len(got) != 3 || !strings.Contains(got[0], "e2e.sh:1:") || !strings.Contains(got[1], "e2e.sh:3:") || !strings.Contains(got[2], "e2e.sh:4:") {
+		t.Fatalf("%q", got)
+	}
+}
