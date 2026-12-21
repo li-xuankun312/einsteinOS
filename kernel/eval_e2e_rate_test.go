@@ -242,7 +242,7 @@ func TestTokenLinesWrittenWithNoLaunchBetweenThemAreNotTimed(t *testing.T) {
 		t.Fatalf("64 tokens over the 256 s it was seen running: %+v %q", m, why)
 	}
 	how := e2eRateHow(br, perUnit)
-	for _, w := range []string{"over the 256 s its process was seen running", `63 of its "hidden:" lines were written with no kernel launched since the one before them (51200 launches counted at each)`, "are not timed"} {
+	for _, w := range []string{"over the 256 s its process was seen running", "it wrote 64 token line(s) with a time, of one kind at most 1 with a kernel launched since the one before it: fewer than 2,", `63 of its "hidden:" lines were written with no kernel launched since the one before them (51200 launches counted at each)`, "are not timed"} {
 		if !strings.Contains(how, w) {
 			t.Fatalf("missing %q in %q", w, how)
 		}
