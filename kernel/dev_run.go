@@ -759,13 +759,15 @@ func (r *devRun) runUnit(unit DevPlanNode, idx, total int) (stdout string, passe
 			if held != "" && !passed {
 				os.RemoveAll(held)
 			}
-			rateNow, fewer := 0.0, ""
+			// test.sh failing where a verification of the unit passed it (smoke_since.go)
+			fewer := noteSmoke(unit.ID, whole, startedAt, o.Result.Smoke)
+			rateNow := 0.0
 			if m, had := e2eMeasureOf(unit.ID); had && !m.At.Before(startedAt) {
 				rateNow = m.Rate
 				// a judged run: its tokens agreeing from the first beside the most the unit's did
 				// (e2e_most_tree.go)
 				if m.Pos >= 0 && !m.TokensAgree {
-					fewer = noteE2EMost(unit.ID, whole, startedAt, m.Pos, m.Generated)
+					fewer += noteE2EMost(unit.ID, whole, startedAt, m.Pos, m.Generated)
 				}
 			}
 			regressed := e2eAgreedSince(unit.ID, whole, e2eAgreedTextIn(cloneDir, unit.ID), mirrorText(mirror), rateNow) + fewer +
