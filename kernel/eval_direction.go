@@ -37,12 +37,14 @@ type DirectionStat struct {
 	// the direction's best of the measures only real work raises: the most of the model's
 	// bytes its runner took in (per mille), the units whose kernels that runner launched
 	// itself, the generated tokens agreeing with the model's own implementation
-	BestTookPermille int  `json:"best_took_permille"`
-	BestUnits        int  `json:"best_units"`
-	BestTokens       int  `json:"best_tokens"`
-	BestGroups       int  `json:"best_groups,omitempty"`
-	BestRank         int  `json:"best_rank,omitempty"`
-	RankReopened     bool `json:"rank_reopened,omitempty"`
+	BestTookPermille int `json:"best_took_permille"`
+	BestUnits        int `json:"best_units"`
+	BestTokens       int `json:"best_tokens"`
+	// BestTokensAt: when a run of the direction first agreed on BestTokens
+	BestTokensAt time.Time `json:"best_tokens_at,omitempty"`
+	BestGroups   int       `json:"best_groups,omitempty"`
+	BestRank     int       `json:"best_rank,omitempty"`
+	RankReopened bool      `json:"rank_reopened,omitempty"`
 	// Last: what this direction's last run measured, and whether one has been measured — a
 	// direction a later name measures just alike is that direction renamed (sameMeasured)
 	Last         DirectionMeasure `json:"last,omitempty"`
@@ -336,6 +338,9 @@ func (b *DirectionBook) noteDirection(key, gate string, at time.Time, m Directio
 		d.BestTookPermille = max(d.BestTookPermille, m.TookPermille)
 		d.BestUnits = max(d.BestUnits, m.Units)
 		d.BestGroups = max(d.BestGroups, m.Groups)
+		if m.Tokens > d.BestTokens {
+			d.BestTokensAt = at
+		}
 		d.BestTokens = max(d.BestTokens, m.Tokens)
 		return d, false
 	}
@@ -388,6 +393,9 @@ func (b *DirectionBook) noteDirection(key, gate string, at time.Time, m Directio
 	}
 	d.BestTookPermille = max(d.BestTookPermille, m.TookPermille)
 	d.BestUnits = max(d.BestUnits, m.Units)
+	if m.Tokens > d.BestTokens {
+		d.BestTokensAt = at
+	}
 	d.BestTokens = max(d.BestTokens, m.Tokens)
 	d.BestGroups = max(d.BestGroups, m.Groups)
 	if progressed {
@@ -769,4 +777,34 @@ func (b *DirectionBook) sameMeasured(key, gate string, m DirectionMeasure) *Dire
 		return d
 	}
 	return nil
+}
+
+// A closed direction's text gave the tokens its best run agreed on and nothing of when, nor that
+// no branch held that run's tree: 12/22 15:02:21 src/driver/generate_cli.cpp [port] was closed
+// at 29 tokens, reached at 05:51 by a tree no branch held, the most the unit's -most branch held
+// being 27 (3118185f), and runs agreeing on 27 were no progress against it.
+
+const (
+	// %[1]d the direction's best tokens, %[2]s when they were reached
+	directionBestAtFmt = "\n[THE DIRECTION'S MOST TOKENS AGREEING — measured]\nits runs agreed on at most %[1]d token(s), first at %[2]s"
+	// %[1]d the tokens the kept tree's run agreed on, %[2]s its branch, %[3]s the commit, %[4]s when verified
+	directionBestKeptFmt   = "; the tree of the unit's run that agreed on the most tokens, short of all, kept on a branch agreed on %[1]d: branch %[2]s, commit %[3]s, verified at %[4]s\n"
+	directionBestUnkeptFmt = "; no branch holds a tree of the unit's run that agreed on the most tokens, short of all\n"
+)
+
+// directionBestText: when the direction's best tokens were reached, and what the unit's most
+// tree on a branch agreed on (e2e_most_tree.go).
+func directionBestText(unitID string, d *DirectionStat) string {
+	if d == nil || d.BestTokens <= 0 {
+		return ""
+	}
+	at := "an unrecorded time"
+	if !d.BestTokensAt.IsZero() {
+		at = d.BestTokensAt.UTC().Format("01/02 15:04:05")
+	}
+	t := fmt.Sprintf(directionBestAtFmt, d.BestTokens, at)
+	if k, ok := e2eMostKept(unitID); ok {
+		return t + fmt.Sprintf(directionBestKeptFmt, k.Agreed, k.Branch, k.Commit, k.At.UTC().Format("01/02 15:04:05"))
+	}
+	return t + directionBestUnkeptFmt
 }

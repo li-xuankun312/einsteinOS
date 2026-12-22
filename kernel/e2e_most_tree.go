@@ -167,3 +167,13 @@ const (
 	// %[1]s the branch, %[2]s the commit, %[3]s the repo, %[4]s the unit, %[5]d agreed
 	e2eMostPushedLogFmt = "dev_preverify: %[3]s unit %[4]s: the tree whose run agreed on %[5]d tokens, the most so far, is on %[1]s at %[2]s"
 )
+
+// e2eMostKept: the unit's tree whose run agreed on the most tokens, short of all, when a branch
+// holds it.
+func e2eMostKept(unitID string) (e2eMostTree, bool) {
+	e2eMostMu.Lock()
+	defer e2eMostMu.Unlock()
+	e2eMostLoadLocked(unitID)
+	t, had := e2eMostBy[unitID]
+	return t, had && t.Branch != ""
+}
