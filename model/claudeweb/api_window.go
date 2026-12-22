@@ -114,8 +114,11 @@ func (w *apiWindow) answered() {
 	}
 }
 
-// the proxy says ten; one in reserve for a question that is not ours (a browser tab).
-var apiWin = newAPIWindow(9, 10*time.Minute)
+// four in five minutes: the proxy's ten in ten minutes let a run's conversations spend the
+// window in its first minutes and then wait out the rest of it; at most four in any five
+// minutes spreads the same account's requests evenly through the proxy's window. Every other
+// account's window is made with the same limit and duration (windowFor).
+var apiWin = newAPIWindow(4, 5*time.Minute)
 
 // SetAPIWindowPath turns on persistence: the window is loaded from path and kept
 // there. An empty path leaves it in memory only.
