@@ -248,6 +248,84 @@ func e2ePortGate(br EvalBenchRun, perUnit map[string][]string) (kind, text strin
 	return "integration_e2e_not_port", fmt.Sprintf(gateE2ENotPortFmt, br.Bench.File, len(br.Kernels), strings.Join(br.Kernels, " "), strings.Join(unused, "\n"))
 }
 
+// A run that launched none of a unit's ported kernels may come after one whose runner launched
+// them. 12/22 06:11:41 build/generate_cli launched none of u1de28c5d58's and ube4f27df84's ported
+// kernels (swiglu_kernel and ten more), launching silu_mul_kernel and swiglu_pair_kernel, where
+// the run at 05:51:38 had launched kernels of 26 of 26 units and generated 29 tokens agreeing with
+// the implementation; the text named the kernels of the two units, and nothing of the run before
+// that had launched them.
+const (
+	// %[1]s when the last judged run ran, %[2]s what it launched that this one did not, by unit, and
+	// what this one launched that it did not
+	e2ePortSinceFmt = "[THE KERNELS OF THESE UNITS THE LAST RUN WHOSE TOKENS WERE JUDGED, AT %[1]s, LAUNCHED, AND THIS ONE DID NOT — measured]\n%[2]s"
+	// %[1]s the unit, %[2]s its kernels the last judged run launched
+	e2ePortSinceUnitFmt = "  %[1]s: %[2]s\n"
+	// %[1]s the kernels
+	e2ePortSinceNewFmt = "  this run launched, and that one did not: %[1]s\n"
+)
+
+// e2ePortSince: for the units of perUnit br launched no ported kernel of, the ones the unit's last
+// judged run (e2eMeasureOf) launched; "" when it launched none of them either, or no run of the
+// unit was judged.
+func e2ePortSince(unitID string, br EvalBenchRun, perUnit map[string][]string) string {
+	m, ok := e2eMeasureOf(unitID)
+	if !ok || len(m.Kernels) == 0 {
+		return ""
+	}
+	now := map[string]bool{}
+	for _, k := range br.Kernels {
+		now[symbolBase(k)] = true
+	}
+	var units []string
+	for u := range perUnit {
+		units = append(units, u)
+	}
+	sort.Strings(units)
+	var b strings.Builder
+	for _, u := range units {
+		var then []string
+		launchedNow := false
+		for _, k := range perUnit[u] {
+			if now[k] {
+				launchedNow = true
+				break
+			}
+			if m.Kernels[k] {
+				then = append(then, k)
+			}
+		}
+		if !launchedNow && len(then) > 0 {
+			b.WriteString(fmt.Sprintf(e2ePortSinceUnitFmt, u, strings.Join(then, " ")))
+		}
+	}
+	if b.Len() == 0 {
+		return ""
+	}
+	var fresh []string
+	for k := range now {
+		if !m.Kernels[k] {
+			fresh = append(fresh, k)
+		}
+	}
+	sort.Strings(fresh)
+	if len(fresh) > 0 {
+		b.WriteString(fmt.Sprintf(e2ePortSinceNewFmt, strings.Join(fresh, " ")))
+	}
+	return fmt.Sprintf(e2ePortSinceFmt, m.At.UTC().Format("01/02 15:04:05"), b.String())
+}
+
+// e2ePortGateOf: e2ePortGate, with what the unit's last judged run launched of the units this one
+// launched nothing of.
+func e2ePortGateOf(unitID string, br EvalBenchRun, perUnit map[string][]string) (kind, text string) {
+	kind, text = e2ePortGate(br, perUnit)
+	if kind == "integration_e2e_not_port" {
+		if since := e2ePortSince(unitID, br, perUnit); since != "" {
+			text += "\n" + since
+		}
+	}
+	return kind, text
+}
+
 const gateE2EModifiesMachineFmt = "integration_e2e_modifies_machine: %[1]s changed %[2]d file(s) or director(ies) of this machine's Python packages, outside the workspace: %[3]s — the port runs on the machine as it is"
 
 // e2eMachineGate: the run changed nothing of this machine's Python packages (machine_changes.go).

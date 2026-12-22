@@ -1,10 +1,12 @@
 package kernel
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 // The end-to-end run is the port only when it launches, for every unit that ported kernels,
@@ -68,5 +70,52 @@ func TestTheEndToEndRunMustBeThePort(t *testing.T) {
 	e2eProbeLibFn = func() (string, error) { return "", os.ErrNotExist }
 	if k, _ := run(); k != "integration_e2e_port_unmeasured" {
 		t.Fatalf("no probe: %q", k)
+	}
+}
+
+// 12/22 06:11:41 the run launched none of u1de28c5d58's ported kernels, launching swiglu_pair_kernel
+// and silu_mul_kernel, the judged run at 05:51:38 having launched swiglu_kernel: what that run
+// launched of the unit, and what this one launched in its place, are given
+func TestANotPortRunIsGivenWhatTheLastJudgedRunLaunched(t *testing.T) {
+	oldDir := e2eMeasureDir
+	e2eMeasureDir = func() string { return t.TempDir() }
+	e2eMeasureMu.Lock()
+	saved := e2eMeasureBy
+	e2eMeasureBy = map[string]e2eMeasure{}
+	e2eMeasureMu.Unlock()
+	defer func() {
+		e2eMeasureDir = oldDir
+		e2eMeasureMu.Lock()
+		e2eMeasureBy = saved
+		e2eMeasureMu.Unlock()
+	}()
+	const unit = "uintegration07b4a6263ab9"
+	perUnit := map[string][]string{
+		"u1de28c5d58": {"down_kernel", "gu_kernel", "swiglu_kernel"},
+		"u7663fc74b8": {"router_top10_kernel"},
+	}
+	br := EvalBenchRun{Bench: EvalBench{File: ".einsteinOS/verify/" + unit + "/e2e.sh"},
+		Kernels: []string{"router_top10_kernel", "silu_mul_kernel", "swiglu_pair_kernel"}}
+
+	// no run of the unit judged: the gate's text as it was
+	k, plain := e2ePortGateOf(unit, br, perUnit)
+	if k != "integration_e2e_not_port" || strings.Contains(plain, "LAST RUN WHOSE TOKENS") {
+		t.Fatalf("%q %s", k, plain)
+	}
+
+	at := time.Date(2026, 12, 22, 5, 51, 38, 0, time.UTC)
+	keepE2EMeasure(unit, e2eMeasure{At: at, Kernels: map[string]bool{"router_top10_kernel": true, "swiglu_kernel": true, "rms_norm_weighted_kernel": true}})
+	_, txt := e2ePortGateOf(unit, br, perUnit)
+	for _, want := range []string{
+		fmt.Sprintf(e2ePortSinceUnitFmt, "u1de28c5d58", "swiglu_kernel"),
+		fmt.Sprintf(e2ePortSinceNewFmt, "silu_mul_kernel swiglu_pair_kernel"),
+		"AT 12/22 05:51:38, LAUNCHED",
+	} {
+		if !strings.Contains(txt, want) {
+			t.Fatalf("want %q in:\n%s", want, txt)
+		}
+	}
+	if strings.Contains(txt, "  u7663fc74b8:") {
+		t.Fatalf("a unit this run launched a kernel of is given:\n%s", txt)
 	}
 }

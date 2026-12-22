@@ -94,7 +94,7 @@ func e2ePreview(ws, unitID string, res VerifyResult) string {
 		perUnit := e2eUsedPortKernels(ws, unitID)
 		for _, g := range []func() (string, string){
 			func() (string, string) { return e2eGateTheory(unitID, br) },
-			func() (string, string) { return e2ePortGate(br, perUnit) },
+			func() (string, string) { return e2ePortGateOf(unitID, br, perUnit) },
 			func() (string, string) { return e2eLoaderGate(br, perUnit) },
 			func() (string, string) { return e2eRateGate(br) },
 		} {

@@ -374,7 +374,7 @@ func e2eGates(repo, sha, ws, unitID string, br EvalBenchRun, prev *EvalRecord) (
 		func() (string, string) { return e2eMachineGate(br) },
 		func() (string, string) { return e2eOtherImplGate(br, e2eModelNames()) },
 		func() (string, string) { return e2eModelGate(br, evalModel()) },
-		func() (string, string) { return e2ePortGate(br, e2eUsedPortKernels(ws, unitID)) },
+		func() (string, string) { return e2ePortGateOf(unitID, br, e2eUsedPortKernels(ws, unitID)) },
 		func() (string, string) { return e2eLoaderGate(br, e2eUsedPortKernels(ws, unitID)) },
 		func() (string, string) { return e2eShardsGate(br, evalModel()) },
 		func() (string, string) { return e2eModelTakenGate(br, evalModel()) },
