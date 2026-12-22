@@ -373,3 +373,31 @@ func TestInsideTheFirstLayerApartTheFirstModuleApartIsGiven(t *testing.T) {
 		t.Fatalf("embed apart has no modules:\n%s", txt)
 	}
 }
+
+// 12/22 06:49:45 the first module apart in layer17 was layer17.linear_attn, which holds
+// in_proj_b and out_proj, both apart, and norm, not: the modules holding none apart are given
+func TestTheModulesApartInsideTheFirstModuleApartAreGiven(t *testing.T) {
+	ref := []NamedRMS{{"layer17.input_layernorm.in", 0.05549}, {"layer17.input_layernorm", 0.9144}, {"layer17.linear_attn.in", 0.9144},
+		{"layer17.linear_attn", 0.01671}, {"layer17.linear_attn.in_proj_qkv", 1.3}, {"layer17.linear_attn.in_proj_z", 1.967},
+		{"layer17.linear_attn.in_proj_b", 1.836}, {"layer17.linear_attn.in_proj_a", 0.9081}, {"layer17.linear_attn.norm", 0.01732},
+		{"layer17.linear_attn.out_proj", 0.01671}, {"layer17.mlp.in", 0.8469}, {"layer17.mlp", 0.01154},
+		{"layer17.mlp.shared_expert", 0.04447}, {"layer17.mlp.gate", 5.785}, {"layer18.linear_attn", 0.02}}
+	port := []HiddenValue{{"layer17.input_layernorm.in", 0.05635}, {"layer17.input_layernorm", 0.9155}, {"layer17.linear_attn", 0.01602},
+		{"layer17.linear_attn.in_proj_qkv", 1.295}, {"layer17.linear_attn.in_proj_z", 1.961}, {"layer17.linear_attn.in_proj_b", 1.881},
+		{"layer17.linear_attn.in_proj_a", 0.9231}, {"layer17.linear_attn.norm", 0.0173}, {"layer17.linear_attn.out_proj", 0.01602},
+		{"layer17.mlp", 0.01152}, {"layer17.mlp.shared_expert", 0.03997}, {"layer17.mlp.gate", 5.761}, {"layer18.linear_attn", 0.5}}
+	txt, _, _ := modulesText("layer17", ref, port, 13)
+	if !strings.Contains(txt, "first apart by more than 2% at layer17.linear_attn,") {
+		t.Fatalf("the first apart:\n%s", txt)
+	}
+	want := fmt.Sprintf(gateWrongTokensModulesLeavesFmt, 3, 2.0,
+		"layer17.linear_attn.in_proj_b 1.836/1.881, layer17.linear_attn.out_proj 0.01671/0.01602, layer17.mlp.shared_expert 0.04447/0.03997")
+	if !strings.HasSuffix(txt, want) {
+		t.Fatalf("want %q at the end of:\n%s", want, txt)
+	}
+	// the first apart holding nothing: nothing more is said
+	txt, _, _ = modulesText("layer17", ref[10:14], port[9:12], 13)
+	if strings.Contains(txt, "holding no module") {
+		t.Fatalf("said for a first module apart that holds none:\n%s", txt)
+	}
+}

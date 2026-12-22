@@ -40,10 +40,12 @@ const (
 	gateWrongTokensNoHiddenFmt    = "\n  hidden-state RMS at the position generated token %[2]d is ranked from: the runner printed %[3]d \"hidden: <name>:<rms> …\" line(s), the k-th read as generated token k's, none for it; the implementation's: %[1]s"
 	gateWrongTokensModulesFmt     = "\n  inside %[1]s at the position generated token %[2]d is ranked from, each module's RMS, the implementation/the port (the port's read from its \"hidden:\" line under the same name): %[3]s; first apart by more than %[4]g%% at %[5]s, the implementation %.4[6]g, the port %.4[7]g"
 	gateWrongTokensModulesSameFmt = "\n  inside %[1]s at the position generated token %[2]d is ranked from, each module's RMS, the implementation/the port (the port's read from its \"hidden:\" line under the same name): %[3]s; within %[4]g%% at each of the %[5]d the port gives"
-	gateWrongTokensModulesNoneFmt = "\n  inside %[1]s at the position generated token %[2]d is ranked from, each module's RMS, the implementation/the port (the port's read from its \"hidden:\" line under the same name): %[3]s; the port's \"hidden:\" line gives none of them"
-	gateWrongTokensRankFmt        = "; the implementation ranks the port's %[1]d %[2]d with probability %.4[3]g, its first five: %[4]s"
-	evalCorrectScriptName         = "einsteinos_teacher_forced.py"
-	evalCorrectUnavailableMarker  = "unavailable:"
+	// %[1]d how many, %[2]g the share, %[3]s each, "name implementation/port"
+	gateWrongTokensModulesLeavesFmt = "; of the modules holding no module the judge names, %[1]d the port gives more than %[2]g%% apart: %[3]s"
+	gateWrongTokensModulesNoneFmt   = "\n  inside %[1]s at the position generated token %[2]d is ranked from, each module's RMS, the implementation/the port (the port's read from its \"hidden:\" line under the same name): %[3]s; the port's \"hidden:\" line gives none of them"
+	gateWrongTokensRankFmt          = "; the implementation ranks the port's %[1]d %[2]d with probability %.4[3]g, its first five: %[4]s"
+	evalCorrectScriptName           = "einsteinos_teacher_forced.py"
+	evalCorrectUnavailableMarker    = "unavailable:"
 )
 
 // evalCorrectScript: one forward pass of the class config.json names over prompt +
@@ -462,7 +464,45 @@ func modulesText(layer string, ref []NamedRMS, port []HiddenValue, k int) (text 
 	case apart < 0:
 		return fmt.Sprintf(gateWrongTokensModulesSameFmt, layer, k, all, hiddenApartShare*100, given), agreed, true
 	}
-	return fmt.Sprintf(gateWrongTokensModulesFmt, layer, k, all, hiddenApartShare*100, in[apart].Name, in[apart].V, got[in[apart].Name]), agreed, true
+	text = fmt.Sprintf(gateWrongTokensModulesFmt, layer, k, all, hiddenApartShare*100, in[apart].Name, in[apart].V, got[in[apart].Name])
+	if leaves := modulesLeavesApart(in, got); len(leaves) > 0 && !(len(leaves) == 1 && strings.HasPrefix(leaves[0], in[apart].Name+" ")) {
+		text += fmt.Sprintf(gateWrongTokensModulesLeavesFmt, len(leaves), hiddenApartShare*100, strings.Join(leaves, ", "))
+	}
+	return text, agreed, true
+}
+
+// The first module apart may hold others the judge names: 12/22 06:49:45 the first apart in
+// layer17 was layer17.linear_attn, 0.01671 against the port's 0.01602, the module holding
+// in_proj_qkv, in_proj_z, in_proj_b, in_proj_a, norm and out_proj, of which in_proj_b (1.836 and
+// 1.881) and out_proj (0.01671 and 0.01602) were apart and norm (0.01732 and 0.0173) was not;
+// and layer17.mlp.shared_expert, 0.04447 against 0.03997, inside a layer17.mlp that agreed. The
+// text named layer17.linear_attn alone.
+
+// modulesLeavesApart: the modules of in that hold none of in's others (an input, "<name>.in", is
+// not one), each the port gives more than hiddenApartShare apart, "name implementation/port", in
+// in's order.
+func modulesLeavesApart(in []NamedRMS, got map[string]float64) []string {
+	var out []string
+	for _, r := range in {
+		if strings.HasSuffix(r.Name, ".in") {
+			continue
+		}
+		holds := false
+		for _, o := range in {
+			if strings.HasPrefix(o.Name, r.Name+".") && !strings.HasSuffix(o.Name, ".in") {
+				holds = true
+				break
+			}
+		}
+		p, ok := got[r.Name]
+		if holds || !ok {
+			continue
+		}
+		if math.Abs(p-r.V) > hiddenApartShare*math.Abs(r.V) && math.Abs(p-r.V) > 1e-6 {
+			out = append(out, fmt.Sprintf("%s %.4g/%.4g", r.Name, r.V, p))
+		}
+	}
+	return out
 }
 
 func portRank(logits [][2]float64, want int) (rank int, gap float64, top int) {
