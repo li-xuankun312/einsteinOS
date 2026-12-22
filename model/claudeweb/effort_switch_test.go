@@ -46,6 +46,10 @@ func TestAnEffortSwitchLeavesThinkingAsTheClientSendsIt(t *testing.T) {
 			return
 		}
 		w.Header().Set("Content-Type", "text/event-stream")
+		// the round ends as the server ends one: its stop_reason, then message_stop. A stream with
+		// no stop_reason is waited on until its round settles (19eb9773): 12/22 this test, run
+		// alone, waited the 45 minutes of that wait, and the package's run its 10 minutes
+		io.WriteString(w, "event: message_delta\ndata: {\"type\":\"message_delta\",\"delta\":{\"stop_reason\":\"end_turn\"}}\n\n")
 		io.WriteString(w, "event: message_stop\ndata: {\"type\":\"message_stop\"}\n\n")
 	}))
 	defer srv.Close()
