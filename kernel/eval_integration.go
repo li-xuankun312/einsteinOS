@@ -256,6 +256,10 @@ func evalIntegration(pid int64, repo, sha, devRepo, unitID string, benches []Eva
 			log.Printf("eval: %s %s: %s", repo, shortSHA(sha), strings.TrimSpace(text))
 			key, sameText = same, sameText+text
 		}
+		// progress measured from the most tokens a tree on a branch agreed on (eval_direction.go)
+		if book != nil {
+			book.Dirs[key].measureFromKept(unitID, key)
+		}
 		changed := ""
 		if book != nil && book.Dirs[key].Closed() {
 			changed = book.Dirs[key].portHiddenChanged(portHiddenFirst(rec.E2E))

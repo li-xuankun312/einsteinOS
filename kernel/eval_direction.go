@@ -808,3 +808,45 @@ func directionBestText(unitID string, d *DirectionStat) string {
 	}
 	return t + directionBestUnkeptFmt
 }
+
+// A direction's progress was measured against the most tokens any of its runs agreed on, also when
+// no branch held that run's tree for a conversation to go on from: 12/22 05:51 a tree agreed on 29,
+// 06:11 its conversation replaced the MoE swiglu and the tree was gone, the unit's -most branch
+// later held one agreeing on 27, and verifications 22 to 24 agreed on 27 — the port's logits
+// ranking the implementation's token 2, 0.125 below its first, where at 29 it ranked it 3, 0.375
+// below — each no progress against 29, and the direction closed at 14:02.
+
+// directionKeptFmt: %[1]s the unit, %[2]s the direction, %[3]d its most tokens, %[4]s when,
+// %[5]d the kept tree's, %[6]s its branch, %[7]d verifications given, "" or the reopening
+const directionKeptFmt = "eval_direction: %[1]s: the direction %[2]s agreed on at most %[3]d token(s), at %[4]s, a tree no branch holds; the unit's tree kept on %[6]s agreed on %[5]d, and the direction's progress is measured from %[5]d%[7]s"
+
+const directionKeptReopenedFmt = ", the direction, closed at %[1]s, given %[2]d verification(s) more"
+
+// measureFromKept: a direction whose most tokens are more than the unit's tree kept on a branch
+// agreed on (e2e_most_tree.go), with no tree whose tokens all agreed kept (e2e_agreed_tree.go),
+// measures its progress from the kept tree's tokens — the bests at the position of its most
+// tokens set again by the next run, as when a run agrees on more — and, closed, is given the
+// verifications a direction is given at first.
+func (d *DirectionStat) measureFromKept(unitID, key string) bool {
+	if d == nil {
+		return false
+	}
+	if _, agreed := e2eAgreedTreeOf(unitID); agreed {
+		return false
+	}
+	k, ok := e2eMostKept(unitID)
+	if !ok || k.Agreed <= 0 || k.Agreed >= d.BestTokens {
+		return false
+	}
+	reopened := ""
+	if d.Closed() {
+		reopened = fmt.Sprintf(directionKeptReopenedFmt, d.ClosedAt.UTC().Format("01/02 15:04"), directionLength())
+		d.ClosedAt, d.Budget = time.Time{}, d.Verifications+directionLength()
+	}
+	log.Printf(directionKeptFmt, unitID, key, d.BestTokens, d.BestTokensAt.UTC().Format("01/02 15:04:05"), k.Agreed, k.Branch, reopened)
+	d.BestTokens, d.BestTokensAt = k.Agreed, k.At
+	d.BestRank, d.BestPortRank, d.BestPortGap = 0, 0, 0
+	d.BestHidden, d.HiddenSeen, d.BestModules, d.ModulesSeen = 0, false, 0, false
+	d.BestRate, d.BestRateCounted = 0, false
+	return true
+}
