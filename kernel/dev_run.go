@@ -756,19 +756,33 @@ func (r *devRun) runUnit(unit DevPlanNode, idx, total int) (stdout string, passe
 					}
 				}
 			}
-			if held != "" && !passed {
-				os.RemoveAll(held)
-			}
 			// test.sh failing where a verification of the unit passed it (smoke_since.go)
 			fewer := noteSmoke(unit.ID, whole, startedAt, o.Result.Smoke)
 			rateNow := 0.0
 			if m, had := e2eMeasureOf(unit.ID); had && !m.At.Before(startedAt) {
 				rateNow = m.Rate
-				// a judged run: its tokens agreeing from the first beside the most the unit's did
-				// (e2e_most_tree.go)
+				// a judged run: its tokens agreeing from the first beside the most the unit's did,
+				// and the most pushed where the conversation can take its files (e2e_most_tree.go)
 				if m.Pos >= 0 && !m.TokensAgree {
-					fewer += noteE2EMost(unit.ID, whole, startedAt, m.Pos, m.Generated)
+					since, keptNow := noteE2EMost(unit.ID, whole, startedAt, m.Pos, m.Generated)
+					fewer += since
+					if keptNow {
+						most := devMostBranch(r.branch, unit.ID)
+						msg := fmt.Sprintf(e2eMostMsgFmt, unit.ID, m.Pos, m.Generated, startedAt.Format("2006-01-02 15:04:05"))
+						if held == "" {
+							log.Printf(e2eMostPushFailedLogFmt, r.repo, unit.ID, most, "its files were not kept as the verification began")
+						} else if err := commitDelta(cloneDir, r.devRepo, baseRef, most, held, heldChanged, heldRemoved, msg); err != nil {
+							log.Printf(e2eMostPushFailedLogFmt, r.repo, unit.ID, most, err)
+						} else {
+							sha := KernelPushed(r.devRepo, most)
+							noteE2EMostPushed(unit.ID, startedAt, most, sha)
+							log.Printf(e2eMostPushedLogFmt, most, sha, r.repo, unit.ID, m.Pos)
+						}
+					}
 				}
+			}
+			if held != "" && !passed {
+				os.RemoveAll(held)
 			}
 			regressed := e2eAgreedSince(unit.ID, whole, e2eAgreedTextIn(cloneDir, unit.ID), mirrorText(mirror), rateNow) + fewer +
 				gatesRegressed(judged, o, string(mapThen), PortMapPath(unit.ID)) +

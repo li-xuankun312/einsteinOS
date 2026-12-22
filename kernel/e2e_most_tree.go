@@ -26,6 +26,8 @@ type e2eMostTree struct {
 	Agreed int
 	Of     int               // the tokens that run generated
 	Files  map[string]string // path → sha256 of its contents (wholeTreeOf)
+	Branch string            // the dev repo branch its files were pushed to (devMostBranch), "" when not
+	Commit string            // the commit pushed there
 }
 
 var (
@@ -79,9 +81,9 @@ const (
 // its verification built; kept when it is the most the unit's runs agreed on (all of them being
 // e2e_agreed_tree.go's). Returns, when it agreed on fewer than the kept run, what of the unit's
 // files differs from that run's.
-func noteE2EMost(unitID string, whole map[string]string, at time.Time, agreed, of int) string {
+func noteE2EMost(unitID string, whole map[string]string, at time.Time, agreed, of int) (since string, keptNow bool) {
 	if of <= 0 || agreed < 0 || agreed >= of {
-		return ""
+		return "", false
 	}
 	e2eMostMu.Lock()
 	defer e2eMostMu.Unlock()
@@ -93,15 +95,11 @@ func noteE2EMost(unitID string, whole map[string]string, at time.Time, agreed, o
 			kept[f] = c
 		}
 		e2eMostBy[unitID] = e2eMostTree{At: at, Agreed: agreed, Of: of, Files: kept}
-		if d := e2eMostDir(); d != "" && os.MkdirAll(d, 0o755) == nil {
-			if b, err := json.Marshal(e2eMostBy[unitID]); err == nil {
-				_ = os.WriteFile(filepath.Join(d, unitID+".json"), b, 0o644)
-			}
-		}
-		return ""
+		e2eMostSaveLocked(unitID)
+		return "", true
 	}
 	if agreed == t.Agreed {
-		return ""
+		return "", false
 	}
 	var apart []string
 	for f, c := range whole {
@@ -123,5 +121,49 @@ func noteE2EMost(unitID string, whole map[string]string, at time.Time, agreed, o
 	if len(shown) > e2eMostShownMax {
 		shown = append(append([]string(nil), shown[:e2eMostShownMax]...), fmt.Sprintf("  (+%d more)", len(apart)-e2eMostShownMax))
 	}
-	return fmt.Sprintf(e2eMostSinceFmt, agreed, of, t.At.UTC().Format("01/02 15:04:05"), t.Agreed, t.Of, len(apart), strings.Join(shown, "\n"))
+	since = fmt.Sprintf(e2eMostSinceFmt, agreed, of, t.At.UTC().Format("01/02 15:04:05"), t.Agreed, t.Of, len(apart), strings.Join(shown, "\n"))
+	if t.Branch != "" {
+		since += fmt.Sprintf(e2eMostOnBranchFmt, t.Branch, t.Commit)
+	}
+	return since, false
 }
+
+func e2eMostSaveLocked(unitID string) {
+	if d := e2eMostDir(); d != "" && os.MkdirAll(d, 0o755) == nil {
+		if b, err := json.Marshal(e2eMostBy[unitID]); err == nil {
+			_ = os.WriteFile(filepath.Join(d, unitID+".json"), b, 0o644)
+		}
+	}
+}
+
+// The tree of the run that agreed on the most tokens was kept as hashes alone: 12/22 06:49 the
+// integration unit's run agreed on 13 where the run at 05:51 agreed on 29, and no branch held
+// what 05:51's verification built for the conversation to take its files from. It is pushed
+// where no park goes over it, and the text giving a run with fewer names it.
+
+// devMostBranch: where the unit's tree whose run agreed on the most tokens, short of all, is pushed.
+func devMostBranch(branch, unitID string) string { return devWipBranch(branch, unitID) + "-most" }
+
+// noteE2EMostPushed: the tree kept for unitID at at was pushed to branch as commit.
+func noteE2EMostPushed(unitID string, at time.Time, branch, commit string) {
+	e2eMostMu.Lock()
+	defer e2eMostMu.Unlock()
+	t, had := e2eMostBy[unitID]
+	if !had || !t.At.Equal(at) {
+		return
+	}
+	t.Branch, t.Commit = branch, commit
+	e2eMostBy[unitID] = t
+	e2eMostSaveLocked(unitID)
+}
+
+const (
+	// %[1]s the branch, %[2]s the commit
+	e2eMostOnBranchFmt = "that run's verification built the files of branch %[1]s, commit %[2]s.\n"
+	// %[1]s the unit, %[2]d agreed, %[3]d generated, %[4]s when it was verified
+	e2eMostMsgFmt = "unit %[1]s: the tree whose run agreed on its first %[2]d of %[3]d tokens, the most so far [verified at %[4]s]"
+	// %[1]s the repo, %[2]s the unit, %[3]s the branch, %[4]v why
+	e2eMostPushFailedLogFmt = "dev_preverify: %[1]s unit %[2]s: the tree whose run agreed on the most tokens was not pushed to %[3]s: %[4]v"
+	// %[1]s the branch, %[2]s the commit, %[3]s the repo, %[4]s the unit, %[5]d agreed
+	e2eMostPushedLogFmt = "dev_preverify: %[3]s unit %[4]s: the tree whose run agreed on %[5]d tokens, the most so far, is on %[1]s at %[2]s"
+)
