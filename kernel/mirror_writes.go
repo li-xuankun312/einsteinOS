@@ -368,11 +368,21 @@ func MirrorCommand(conv string, run func() string) string {
 	u.keep(kept)
 	if len(said) > 0 {
 		log.Printf(mirrorWroteFmt, shortID(conv), partName(u.part[conv]), len(said), strings.Join(said, " "))
-		var wrote []string
+		var wrote, built []string
 		for _, f := range said {
+			if buildOutput(strings.TrimSuffix(f, " (removed)")) {
+				built = append(built, f) // no verification takes it: it starts none
+				continue
+			}
 			wrote = append(wrote, fmt.Sprintf("%s by %s (conversation %s)", f, partName(u.part[conv]), shortID(conv)))
 		}
-		mirrorChanged(u.unit, wrote...)
+		if len(wrote) > 0 {
+			mirrorChanged(u.unit, wrote...)
+		}
+		if len(built) > 0 {
+			log.Printf(mirrorBuiltLogFmt, shortID(conv), partName(u.part[conv]), len(built), mirrorBuiltExts(built))
+			out += fmt.Sprintf(mirrorBuiltFmt, len(built), mirrorBuiltExts(built), truncList(mirrorBuiltDirs(built), mirrorBulkMax))
+		}
 		out += setBack
 		for _, f := range kept {
 			if f == PortMapPath(u.unit) {
@@ -1783,6 +1793,62 @@ func (u *mirrorUnit) noteAddedLines(conv string, files []string) {
 			}
 		}
 	}
+}
+
+// A build a command runs on this machine writes its outputs into the mirror. 12/22 05:39:08 and
+// 05:45:47 a command of the integration's conversation and one of the forward part each changed
+// 44 files of the mirror, every one of them a .bc a compile leaves beside its source
+// (src/ilu_gdn_prep.bc, tests/test_router.bc, ...): each was set down as the mirror changing,
+// what starts a verification of it or marks the running one stale, and no verification takes a
+// file with a NUL byte (snapshotTree) — nor was the command told that.
+const (
+	// %[1]s the conversation, %[2]s its part, %[3]d the files, %[4]s their kinds
+	mirrorBuiltLogFmt = "mirror: a command of %[1]s (%[2]s) wrote %[3]d build output(s) into the unit's mirror (%[4]s) — no verification takes them, and none was started for them"
+	// %[1]d the files, %[2]s their kinds, %[3]s the directories they are in — their names are not
+	// given, a file named in a command's result being read as one it must answer for
+	// (TestABuildsOutputIsNoConversationsFile)
+	mirrorBuiltFmt = "\n[THE UNIT'S MIRROR — measured on this machine]\nthis command wrote %[1]d file(s) a compiler or a linker writes (%[2]s) into the mirror, in %[3]s\nno verification takes them and none is parked with the unit's tree: a verification builds the mirror's sources itself.\n"
+)
+
+// mirrorBuiltDirs: the directories files are in, each once, in order, "src/", "." for the top.
+func mirrorBuiltDirs(files []string) []string {
+	seen := map[string]bool{}
+	var dirs []string
+	for _, f := range files {
+		d := filepath.ToSlash(filepath.Dir(strings.TrimSuffix(f, " (removed)")))
+		if d != "." {
+			d += "/"
+		}
+		if !seen[d] {
+			seen[d] = true
+			dirs = append(dirs, d)
+		}
+	}
+	sort.Strings(dirs)
+	return dirs
+}
+
+// mirrorBuiltExts: the extensions of files, each with how many, "12 .bc, 3 .o".
+func mirrorBuiltExts(files []string) string {
+	n := map[string]int{}
+	for _, f := range files {
+		n[strings.ToLower(filepath.Ext(strings.TrimSuffix(f, " (removed)")))]++
+	}
+	var exts []string
+	for e := range n {
+		exts = append(exts, e)
+	}
+	sort.Slice(exts, func(i, j int) bool {
+		if n[exts[i]] != n[exts[j]] {
+			return n[exts[i]] > n[exts[j]]
+		}
+		return exts[i] < exts[j]
+	})
+	var out []string
+	for _, e := range exts {
+		out = append(out, fmt.Sprintf("%d %s", n[e], e))
+	}
+	return strings.Join(out, ", ")
 }
 
 // buildOutputExts: what a compiler or a linker writes, not what a conversation ports.

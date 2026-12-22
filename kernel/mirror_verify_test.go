@@ -452,3 +452,50 @@ func TestAPartsShareOfTheRunKeepsItsRateAndWhetherItsTokensAgree(t *testing.T) {
 		t.Fatalf("%q", got)
 	}
 }
+
+// 12/22 05:39:08 a command changed 44 files of the mirror, every one a .bc a compile leaves beside
+// its source: a command that writes only a build's outputs starts no verification, and is told
+// what it wrote is not verified
+func TestBuildOutputsWrittenIntoTheMirrorStartNoVerification(t *testing.T) {
+	resetMirrorUnits()
+	defer resetMirrorUnits()
+	dir := t.TempDir()
+	noteMirrorConv("uint", dir, "572473aa", "")
+	noteMirrorConv("uint", dir, "7a003887", "forward: x")
+	var calls int32
+	registerMirrorVerify("uint", func() (bool, string) {
+		atomic.AddInt32(&calls, 1)
+		return false, "compile=fail"
+	})
+	defer registerMirrorVerify("uint", nil)
+	out := MirrorCommand("7a003887", func() string {
+		os.MkdirAll(filepath.Join(dir, "src/prefill"), 0o755)
+		os.WriteFile(filepath.Join(dir, "src/ilu_gdn_prep.bc"), []byte("BC\xc0\xde\x00"), 0o644)
+		os.WriteFile(filepath.Join(dir, "src/prefill/gemm.bc"), []byte("BC\xc0\xde\x00"), 0o644)
+		os.WriteFile(filepath.Join(dir, "src/ix_gdn.o"), []byte("\x7fELF\x00"), 0o644)
+		return "built"
+	})
+	want := fmt.Sprintf(mirrorBuiltFmt, 3, "2 .bc, 1 .o", "src/, src/prefill/")
+	if !strings.Contains(out, want) {
+		t.Fatalf("want %q in %q", want, out)
+	}
+	if strings.Contains(out, "gemm.bc") {
+		t.Fatalf("a build's output named: %q", out)
+	}
+	if v := mirrorVerifierOf("uint"); v.running || v.dirty {
+		t.Fatalf("a verification was started for build outputs: running=%v dirty=%v", v.running, v.dirty)
+	}
+	// a source written beside them starts one, and the outputs are not among what it names
+	MirrorCommand("7a003887", func() string {
+		os.WriteFile(filepath.Join(dir, "src/ix_gdn.cu"), []byte("x"), 0o644)
+		os.WriteFile(filepath.Join(dir, "src/ix_gdn.bc"), []byte("BC\xc0\xde\x00"), 0o644)
+		return ""
+	})
+	deadline := time.Now().Add(5 * time.Second)
+	for atomic.LoadInt32(&calls) < 1 && time.Now().Before(deadline) {
+		time.Sleep(5 * time.Millisecond)
+	}
+	if atomic.LoadInt32(&calls) != 1 {
+		t.Fatalf("%d verification(s) for a source written", calls)
+	}
+}
