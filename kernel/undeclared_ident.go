@@ -64,6 +64,12 @@ const (
 	undeclaredNotIncludedAgainFmt = "      %[1]s does not #include this file itself either\n"
 	// %[1]d the places
 	undeclaredNoDeclFmt = "    none of the %[1]d place(s) the workspace writes it declares it: each uses it\n"
+	// %[1]d the line the block opens at, %[2]d the line it closes at, %[3]d the line the compiler
+	// calls the name undeclared at
+	undeclaredScopeEndsFmt = "      the block it is declared in opens at line %[1]d and closes at line %[2]d, before line %[3]d, where the compiler calls it undeclared\n"
+	// %[1]d the line the block opens at, %[2]d the line it closes at (0: not in the file), %[3]d the
+	// line the compiler calls the name undeclared at
+	undeclaredScopeHoldsFmt = "      the block it is declared in, opened at line %[1]d, holds line %[3]d, where the compiler calls it undeclared\n"
 )
 
 // undeclaredNames: the names the output's errors call undeclared, each once.
@@ -240,6 +246,15 @@ func undeclaredNear(ws, out string) string {
 			if len(d.under) > 0 {
 				b.WriteString(fmt.Sprintf(undeclaredUnderFmt, strings.Join(d.under, ", then ")))
 			}
+			if at, ok := uses[name]; ok && d.declares && d.n < at.line && (at.file == d.file || strings.HasSuffix(at.file, "/"+d.file)) {
+				if open, end, in := declBlock(ws, d.file, d.n); in {
+					if end > 0 && end < at.line {
+						b.WriteString(fmt.Sprintf(undeclaredScopeEndsFmt, open, end, at.line))
+					} else {
+						b.WriteString(fmt.Sprintf(undeclaredScopeHoldsFmt, open, end, at.line))
+					}
+				}
+			}
 			if d.declares && ns != "" && fileOpensNamespaceBefore(ws, d.file, ns, d.n) {
 				b.WriteString(fmt.Sprintf(undeclaredSuggestedFmt, ns))
 			}
@@ -257,6 +272,80 @@ func undeclaredNear(ws, out string) string {
 		}
 	}
 	return fmt.Sprintf(undeclaredNearFmt, b.String())
+}
+
+// A name declared in the file the compiler calls it undeclared in, before that line, may be declared
+// in a block — a function's body, a loop's — that ends before it. 12/22 06:25:32
+// src/model/qwen35_moe.cu failed eight times on 'ff' at lines 135 to 151; the text gave
+// src/model/qwen35_moe.cu:52, `const int ff = kern::moe_swiglu_ff();`, as declaring it, and said
+// nothing of whether the block line 52 is in holds line 135.
+
+// blockOpenRe: what a line opens a namespace or a linkage block with — a scope the whole file's
+// later lines may stand in, not a block a declaration ends with
+var blockOpenRe = regexp.MustCompile(`^\s*(?:inline\s+)?(?:namespace\b[^{;]*|extern\s*"C(?:\+\+)?"\s*)$`)
+
+// declBlock: the block line n of file (of the workspace) stands in — the line its "{" is written
+// at, and the line its "}" is (0 when the file ends first) — with in false when line n stands in
+// no block but a namespace's or the file's. Braces are counted outside comments, strings and
+// character literals.
+func declBlock(ws, file string, n int) (open, end int, in bool) {
+	raw, err := os.ReadFile(filepath.Join(ws, file))
+	if err != nil {
+		return 0, 0, false
+	}
+	type brace struct {
+		line int
+		ns   bool
+	}
+	var stack []brace
+	var want = -1 // the depth whose closing brace ends line n's block
+	block := false
+	pending := "" // the text since the last ; { or }, what a { opens
+	lines := strings.Split(string(raw), "\n")
+	for i, l := range lines {
+		ln := i + 1
+		if ln == n {
+			for d := len(stack) - 1; d >= 0; d-- {
+				if !stack[d].ns {
+					open, want, block = stack[d].line, d, true
+					break
+				}
+			}
+			if !block {
+				return 0, 0, false
+			}
+		}
+		for j := 0; j < len(l); j++ {
+			c := l[j]
+			switch {
+			case c == '/' && j+1 < len(l) && l[j+1] == '/':
+				j = len(l)
+			case c == '"' || c == '\'':
+				for j++; j < len(l) && l[j] != c; j++ {
+					if l[j] == '\\' {
+						j++
+					}
+				}
+			case c == '{':
+				stack = append(stack, brace{ln, blockOpenRe.MatchString(pending)})
+				pending = ""
+			case c == '}':
+				if len(stack) > 0 {
+					stack = stack[:len(stack)-1]
+				}
+				pending = ""
+				if block && len(stack) == want {
+					return open, ln, true
+				}
+			case c == ';':
+				pending = ""
+			default:
+				pending += string(c)
+			}
+		}
+		pending += " "
+	}
+	return open, 0, block
 }
 
 // undeclaredSuggestRe: clang's "did you mean 'a::b::name'" after an error on name.

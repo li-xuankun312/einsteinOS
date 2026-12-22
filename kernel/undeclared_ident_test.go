@@ -1,6 +1,7 @@
 package kernel
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -293,5 +294,53 @@ func TestThePlaceInTheNamespaceTheCompilerSuggestsComesFirst(t *testing.T) {
 	}
 	if strings.Contains(got, "does not #include this file itself;") && strings.Index(got, "does not #include this file itself;") < strings.Index(got, "core_") {
 		t.Fatalf("an included header said not included:\n%s", got)
+	}
+}
+
+// 12/22 06:25:32 src/model/qwen35_moe.cu failed on 'ff' at lines 135 to 151, its line 52 declaring
+// ff in another function's body: the block line 52 is in, and that it closes before the error.
+func TestUndeclaredNearGivesTheBlockTheDeclarationIsIn(t *testing.T) {
+	ws := t.TempDir()
+	src := "#include <cstdio>\n" + // 1
+		"namespace baloon {\n" + // 2
+		"static int width() {\n" + // 3
+		"  const int ff = 640;\n" + // 4
+		"  return ff;\n" + // 5
+		"}\n" + // 6
+		"int experts(int i) {\n" + // 7
+		"  const char* s = \"{\"; // a brace in a string\n" + // 8
+		"  return i * ff;\n" + // 9
+		"}\n" + // 10
+		"}  // namespace baloon\n" // 11
+	if err := os.MkdirAll(filepath.Join(ws, "src/model"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(ws, "src/model/qwen35_moe.cu"), []byte(src), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	out := "src/model/qwen35_moe.cu:9:14: error: use of undeclared identifier 'ff'\n"
+	got := undeclaredNear(ws, out)
+	if !strings.Contains(got, "src/model/qwen35_moe.cu:4: const int ff = 640;") {
+		t.Fatalf("the declaring line is not given:\n%s", got)
+	}
+	want := fmt.Sprintf(undeclaredScopeEndsFmt, 3, 6, 9)
+	if !strings.Contains(got, want) {
+		t.Fatalf("want %q in:\n%s", want, got)
+	}
+
+	// the same name used inside the block it is declared in: the block is said to hold the line
+	out = "src/model/qwen35_moe.cu:5:10: error: use of undeclared identifier 'ff'\n"
+	got = undeclaredNear(ws, out)
+	if want := fmt.Sprintf(undeclaredScopeHoldsFmt, 3, 6, 5); !strings.Contains(got, want) {
+		t.Fatalf("want %q in:\n%s", want, got)
+	}
+
+	// a name declared at a namespace's scope stands in no block: nothing is said of one
+	src2 := "namespace baloon {\nconst int ff = 640;\nint f() { return ff; }\n}\n"
+	if err := os.WriteFile(filepath.Join(ws, "src/model/ns.cu"), []byte(src2), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, in := declBlock(ws, "src/model/ns.cu", 2); in {
+		t.Fatal("a declaration at a namespace's scope is said to be in a block")
 	}
 }
