@@ -57,7 +57,7 @@ func NewClient(cfg ClientConfig) *Client {
 	return &Client{
 		baseURL:    cfg.BaseURL,
 		acc:        newWebAccounts(cfg.OrgID, cfg.Cookie),
-		httpClient: hc,
+		httpClient: withBrowserHeaders(hc), // the site's page's headers (browser_headers.go)
 	}
 }
 
