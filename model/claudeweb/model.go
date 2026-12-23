@@ -1558,6 +1558,15 @@ rounds:
 			return
 		}
 
+		// the done line on a round whose tool calls gave this machine nothing to write back
+		// (done_on_sandbox_round): nothing is left to tell the conversation
+		if doneOnSandboxRound(childRole, termCond, len(collectedTools), len(toolResults), textBuf.String()) && settledNow(convID) {
+			log.Printf(doneOnSandboxRoundLogFmt, st.rounds, len(collectedTools))
+			kernel.StoreSignalForConv(convID, &kernel.StopSignal{Reason: "done_marker"})
+			doExit(exitNormal, "[terminated: done_marker]")
+			return
+		}
+
 		var localDiff strings.Builder
 		localDiff.WriteString(writebackTextOf(childRole, toolResults, len(collectedTools), st.commits))
 		if preRan && !preOK {
@@ -1915,3 +1924,22 @@ func describeModelUpdate(data []byte, requested string) string {
 const concurrencyRetryMax = 3
 
 var concurrencyBackoff = 2 * time.Minute
+
+// The done line was believed on a text-only round alone, and a round with tool calls was
+// always continued: 12/23 theorize_chunk_4 (51536d04) ended rounds 2 to 17 with EINSTEINOS_DONE,
+// its 10 files written and compiled in round 1, each round's calls all run in the sandbox
+// alone and none written back, and it was continued until 07:31, its rounds re-running the
+// same compiles.
+
+// %[1]d the round, %[2]d its tool calls
+const doneOnSandboxRoundLogFmt = "claudeweb: done marker in round %[1]d, whose %[2]d tool call(s) ran in the sandbox alone and gave this machine nothing to write back — ending"
+
+// doneOnSandboxRound: a round of a role that ends on the done marker, not a dev role (whose
+// done line the kernel's verification decides), with tool calls none of which wrote a result
+// back, whose text ends with the done line.
+func doneOnSandboxRound(role string, term kernel.TerminationCondition, tools, results int, text string) bool {
+	if tools == 0 || results > 0 || strings.HasPrefix(role, "dev_") || term == nil {
+		return false
+	}
+	return strings.Contains(term.String(), "DoneMarker") && kernel.HasDoneMarker(text)
+}
