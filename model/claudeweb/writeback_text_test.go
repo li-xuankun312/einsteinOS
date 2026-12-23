@@ -2,6 +2,7 @@ package claudeweb
 
 import (
 	"encoding/json"
+	"fmt"
 	"strings"
 	"testing"
 )
@@ -151,5 +152,16 @@ func TestAWritebackKeepsTheConversationsEstimateNotItsResultCount(t *testing.T) 
 	// a broken round (11/17 06:41:47 sent "这次估计要开0个commit")
 	if got := roundMessage("dev_unit_8", sseBrokeWhat, "", "43"); !strings.Contains(got, "这次估计要开43个commit") {
 		t.Fatalf("%q", got)
+	}
+}
+
+// 12/23 theorize_chunk_4: 11 tool calls, all run in the sandbox alone, were written back as none
+func TestARoundWhoseToolsRanInTheSandboxAloneIsNotToldItHadNone(t *testing.T) {
+	got := writebackTextOf("theorize_chunk_4", nil, 11, "")
+	if strings.Contains(got, writebackNoneWhat) || !strings.Contains(got, fmt.Sprintf(writebackSandboxOnlyFmt, 11)) {
+		t.Fatalf("%q", got)
+	}
+	if got := writebackTextOf("theorize_chunk_4", nil, 0, ""); !strings.Contains(got, writebackNoneWhat) {
+		t.Fatalf("no tools: %q", got)
 	}
 }

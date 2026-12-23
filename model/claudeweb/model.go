@@ -326,7 +326,23 @@ func ownVerifyScripts(inputJSON string) (build, test bool) {
 }
 
 func writebackText(role string, results []ToolResult, commits string) string {
+	return writebackTextOf(role, results, len(results), commits)
+}
+
+// A round whose tool calls all ran in the sandbox alone (each touching /mnt/user-data, a
+// probe of the network, an install) was told "这一轮没有工具调用": 12/23 06:44 to 07:31
+// theorize_chunk_4 (51536d04) made 11 tool calls a round for 14 rounds, each round written
+// back as having none, and ran them again each round.
+
+// %[1]d tool calls of the round, none of them run on this machine
+const writebackSandboxOnlyFmt = "这一轮有 %[1]d 个工具调用，都只在沙箱里执行，这台机器没有执行，结果以沙箱的为准"
+
+// writebackTextOf: the round's writeback, nTools the tool calls the round made.
+func writebackTextOf(role string, results []ToolResult, nTools int, commits string) string {
 	what := writebackNoneWhat
+	if len(results) == 0 && nTools > 0 {
+		what = fmt.Sprintf(writebackSandboxOnlyFmt, nTools)
+	}
 	var b strings.Builder
 	if len(results) > 0 {
 		what = fmt.Sprintf(writebackWhatFmt, len(results))
@@ -1543,7 +1559,7 @@ rounds:
 		}
 
 		var localDiff strings.Builder
-		localDiff.WriteString(writebackText(childRole, toolResults, st.commits))
+		localDiff.WriteString(writebackTextOf(childRole, toolResults, len(collectedTools), st.commits))
 		if preRan && !preOK {
 			localDiff.WriteString(kernel.BaguKeepCommits(preReport, st.commits))
 		}
