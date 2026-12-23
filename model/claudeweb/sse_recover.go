@@ -72,7 +72,9 @@ func defaultRecoverCfg() recoverCfg {
 var (
 	errRecoverServer = errors.New("server reported an error for this conversation")
 	errRecoverWindow = errors.New("recovery window elapsed without the round's message appearing")
-	errRecoverNoIDs  = errors.New("no tool_use ids to look for")
+	// the server stored no message of the conversation at all: nothing of the round is running
+	errConvNeverStored = errors.New("the server holds no message of the conversation")
+	errRecoverNoIDs    = errors.New("no tool_use ids to look for")
 )
 
 // canonInput normalises a tool input so key order / whitespace differences
@@ -216,7 +218,7 @@ func waitSettled(c recoverClient, convID string, settled func(string) (bool, err
 			cfg.Touch()
 		}
 		ok, terr := settled(convID)
-		if errors.Is(terr, errAccountPaged) {
+		if errors.Is(terr, errAccountPaged) || errors.Is(terr, errConvNeverStored) {
 			return terr
 		}
 		if terr == nil && ok {

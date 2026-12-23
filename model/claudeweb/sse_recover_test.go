@@ -93,3 +93,17 @@ func TestNoContinueIsSentUntilTheRoundSettles(t *testing.T) {
 		t.Fatalf("%v after %v", err, now.Sub(start))
 	}
 }
+
+// 12/23 07:39 theorize_chunk_5 (0be910ec): the server held no message, and it was polled 15 minutes
+func TestAConversationTheServerHoldsNothingOfIsNotWaitedOn(t *testing.T) {
+	now, cfg := fakeClock()
+	cfg.Window = settleWindow
+	polls := 0
+	err := waitSettled(&fakeRecoverClient{now: now}, "0be910ec-x", func(string) (bool, error) {
+		polls++
+		return false, errConvNeverStored
+	}, cfg)
+	if !errors.Is(err, errConvNeverStored) || polls != 1 {
+		t.Fatalf("err %v after %d poll(s)", err, polls)
+	}
+}

@@ -1102,13 +1102,22 @@ rounds:
 						if err := m.client.accountPaged(id); err != nil {
 							return false, err
 						}
-						s, _, err := kernel.ConvSettled(id)
+						s, tail, err := kernel.ConvSettled(id)
+						if err == nil && tail.NeverStarted() {
+							return false, errConvNeverStored // nothing to wait for (never_stored)
+						}
 						return s, err
 					}, rcfg); err != nil {
 						log.Printf("claudeweb: %s: waiting for its round to settle: %v", truncate(convID, 8), err)
 						if errors.Is(err, errAccountPaged) {
 							doExit(exitError, fmt.Sprintf("[API Error] %v", err))
 							return
+						}
+						if errors.Is(err, errConvNeverStored) {
+							// the round's own message, sent again as it was: a Continue into a
+							// conversation that holds nothing carries no task
+							log.Printf(neverStoredResendFmt, truncate(convID, 8), st.rounds, st.consecutiveContinues)
+							continue
 						}
 					}
 				}
@@ -1943,3 +1952,13 @@ func doneOnSandboxRound(role string, term kernel.TerminationCondition, tools, re
 	}
 	return strings.Contains(term.String(), "DoneMarker") && kernel.HasDoneMarker(text)
 }
+
+// A stream that broke with no stop_reason and no tool call was waited on until the conversation's
+// last turn settled, up to 45 minutes, also when the server held no message of it at all:
+// 12/23 07:39:24 theorize_chunk_5 (0be910ec) was started, its stream ended at 07:39:47 on the
+// proxy's 502 Bad gateway, and it was polled "its last turn still running or not yet persisted"
+// until it was stopped by hand at 07:55. A conversation with no message has no turn to finish
+// (ConvTail.NeverStarted), and the Continue that would follow it carries no task.
+
+// %[1]s the conversation, %[2]d the round, %[3]d of 3
+const neverStoredResendFmt = "claudeweb: %[1]s: the server holds no message of it — round %[2]d's own message is sent again (%[3]d/3)"
