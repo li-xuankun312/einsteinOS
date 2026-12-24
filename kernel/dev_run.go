@@ -876,11 +876,14 @@ func (r *devRun) runUnit(unit DevPlanNode, idx, total int) (stdout string, passe
 						noteE2EAgreedPark(unit.ID, wip, sha, startedAt)
 						log.Printf(e2eAgreedParkFmt, wip, startedAt.Format("15:04:05"), r.repo, unit.ID)
 					}
+					parked := parkedTreeFailure(o.Result, wip, sha)
 					if p, had := e2eAgreedParkOf(unit.ID); had && p.Branch != wip {
-						plan.NoteInProgress(unit.ID, parkedTreeFailure(o.Result, p.Branch, p.SHA))
-					} else {
-						plan.NoteInProgress(unit.ID, parkedTreeFailure(o.Result, wip, sha))
+						parked = parkedTreeFailure(o.Result, p.Branch, p.SHA)
 					}
+					// a run stopped before the attempt ends continues with the attempt's newest
+					// lean_copied too (leanCopiedKept)
+					parked.LeanCopied = leanCopiedKept(parked, leanCopied)
+					plan.NoteInProgress(unit.ID, parked)
 					if err := mirrorKnowsPark(mirror, cloneDir, wip, sha); err != nil {
 						log.Printf("dev_preverify: %s unit %s: the mirror was not given %s: %v", r.repo, unit.ID, wip, err)
 					}

@@ -683,7 +683,7 @@ func (p *DevPlan) ResumeFrom(id string) DevFailure {
 		// what the parked tree was rejected for is later than the last ended attempt's
 		// (parkedTreeFailure in dev_run.go)
 		if ip.Kind != "" || ip.Text != "" {
-			f.Kind, f.Text, f.Copies = ip.Kind, ip.Text, ip.Copies
+			f.Kind, f.Text, f.Copies, f.LeanCopied = ip.Kind, ip.Text, ip.Copies, ip.LeanCopied
 		}
 	}
 	return f

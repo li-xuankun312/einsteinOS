@@ -53,3 +53,20 @@ func TestTheNewestGatesTextIsReadForAParkWithoutIt(t *testing.T) {
 		t.Fatalf("%q", c)
 	}
 }
+
+// 12/24 the parks of u6b6e9d378b and u8f88bbe0ea after a lean_unproved held it alone: a run
+// stopped before the attempt ends continues from the park with the attempt's newest lean_copied
+// beside its rejection, as the conversation that goes on after a quota is given it
+func TestAParkAfterLeanUnprovedKeepsTheAttemptsNewestLeanCopied(t *testing.T) {
+	copied := "lean_copied: 31 declaration(s) of the unit's Lean are the theory's own text, not the unit's (.einsteinOS/theory.md holds each, comments and white space aside):\n  lean/u6b6e9d378b/QsaBlockSelect.lean: def takeQuota"
+	res := VerifyResult{Compile: "skipped", Smoke: "skipped", Gate: "lean_unproved", Gates: []string{"lean_unproved"}, GateText: "lean_unproved: lean/u6b6e9d378b/QsaBlockSelect.lean does not check in Lean (Axle, lean-4.35.0): -:45:47-45:58: error"}
+	parked := parkedTreeFailure(res, "dev-92282c03d4-wip-u6b6e9d378b", "abc")
+	parked.LeanCopied = leanCopiedKept(parked, copied)
+	p := &DevPlan{}
+	p.LastFailure = map[string]DevFailure{"u6b6e9d378b": {Kind: "review_fail", Text: "cosmetically rewritten", BaseRef: "dev"}}
+	p.NoteInProgress("u6b6e9d378b", parked)
+	got := p.ResumeFrom("u6b6e9d378b")
+	if got.Kind != "lean_unproved" || got.Text != res.GateText || got.LeanCopied != copied || got.BaseRef != "dev-92282c03d4-wip-u6b6e9d378b" {
+		t.Fatalf("%+v", got)
+	}
+}
