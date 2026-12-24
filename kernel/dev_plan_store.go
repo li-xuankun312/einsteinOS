@@ -95,6 +95,9 @@ type DevFailure struct {
 	// Copies: for a review failure, the files on the dev branch that define a name the verdict
 	// says, where there is more than one (review_copies.go)
 	Copies string `json:"copies,omitempty"`
+	// LeanCopied: the newest lean_copied text a verification of the attempt measured, kept for
+	// a failure whose own text holds none (leanCopiedKept in dev_run.go)
+	LeanCopied string `json:"lean_copied,omitempty"`
 }
 
 // DevPlan is the persisted plan.

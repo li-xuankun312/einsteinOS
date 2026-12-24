@@ -634,6 +634,9 @@ func (r *devRun) runUnit(unit DevPlanNode, idx, total int) (stdout string, passe
 	cond := devUnitCondition()
 	var child int64
 	var pre *preVerifyResult // the last verification run at a done line (dev_preverify.go)
+	// leanCopied: the newest lean_copied text a verification of this attempt measured
+	// (leanCopiedKept)
+	var leanCopied string
 	// won: the attempt's first verification that passed every gate — its tree, as it was taken,
 	// is pushed at once (devPushWon), and the plan records it (PassedPushed); wonOut, wonPushed:
 	// that push
@@ -798,6 +801,9 @@ func (r *devRun) runUnit(unit DevPlanNode, idx, total int) (stdout string, passe
 				log.Printf(quotaSameVerdictLogFmt, r.repo, unit.ID, strings.ReplaceAll(strings.TrimSpace(sameOverWait), "\n", " "))
 			}
 			pre = &preVerifyResult{ok: passed, digest: tree.digest, out: o, portMap: string(mapThen), at: startedAt, ended: time.Now(), judged: judged, files: filesNow, gateRuns: runs}
+			if c := gateSection(o.Result.GateText, o.Result.Gates, "lean_copied"); c != "" {
+				leanCopied = c
+			}
 			if passed && held != "" {
 				pre.held, pre.heldChanged, pre.heldRemoved = held, heldChanged, heldRemoved
 				if won == nil {
@@ -1066,6 +1072,7 @@ func (r *devRun) runUnit(unit DevPlanNode, idx, total int) (stdout string, passe
 		// mirror, given the last verification as an attempt's failure is (accountSpentGoesOn)
 		if accountSpentGoesOnAfter(pre, endWhy, stdout, mirrorHoldsWork(mirror, base), try) {
 			f := parkedTreeFailure(pre.out.Result, parkTarget(r.branch, baseRef, unit.ID), "")
+			f.LeanCopied = leanCopiedKept(f, leanCopied)
 			log.Printf(accountSpentGoesOnFmt, r.repo, unit.ID, shortID(convID), try, gateOf(pre.out.Result))
 			prompt = r.unitPrompt(unit, idx, total, max(attempt, 2), f, baseRef)
 			continue
@@ -1368,7 +1375,7 @@ func (r *devRun) unitPrompt(unit DevPlanNode, idx, total, attempt int, fail DevF
 	// environment could not be built — as its last failure, and at 23:47 wrote
 	// pytools/patch_import_utils.py to change this machine's transformers
 	if gateOutsideUnit(fail.Kind) {
-		fail.Text, fail.Kind, fail.Copies = "", "", ""
+		fail.Text, fail.Kind, fail.Copies, fail.LeanCopied = "", "", "", ""
 	}
 	if attempt > 1 {
 		if fail.Text != "" {
@@ -1376,6 +1383,9 @@ func (r *devRun) unitPrompt(unit DevPlanNode, idx, total, attempt int, fail DevF
 		}
 		if fail.Copies != "" {
 			c.WriteString(fail.Copies + "\n")
+		}
+		if fail.LeanCopied != "" {
+			c.WriteString(fail.LeanCopied + "\n")
 		}
 		c.WriteString("\n")
 	}
@@ -1968,6 +1978,21 @@ func parkedTreeFailure(res VerifyResult, wip, sha string) DevFailure {
 	}
 	f.Copies = gateSection(res.GateText, res.Gates, "kernel_copied")
 	return f
+}
+
+// leanCopiedKept: newest, the lean_copied text a verification of the attempt measured last, for
+// f when f's own text holds no lean_copied — what the next conversation of the attempt is given
+// beside it, as the gate wrote it. 12/24 09:49:30 and 09:49:38 the conversations 1c034208 and
+// 13158b46 of u8f88bbe0ea and u6b6e9d378b ended for their account's quota, their last lean_copied
+// (09:44:23 and 09:19:22) naming 1 and 31 declarations; the conversations that went on,
+// 9bf7d69f and 1c28ea36, were given the last verification's lean_unproved alone, read
+// .einsteinOS/theory.md and wrote its Lean again, and lean_copied measured 202 and 188 at 10:28:50
+// and 10:30:13.
+func leanCopiedKept(f DevFailure, newest string) string {
+	if newest == "" || gateSection(f.Text, gateKindsOf(f.Text), "lean_copied") != "" {
+		return ""
+	}
+	return newest
 }
 
 // gateSection: the text of one gate, kind, among the gates' joined text of kinds (unitGatesAll's
