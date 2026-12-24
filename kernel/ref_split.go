@@ -356,6 +356,8 @@ func ref_split_with(parent_pid int64, owner, repo, sha string, files []string, t
 		// (proof_reference.go): measured on its files, continued with the sites
 		if storeConvID != "" {
 			chunk_fill_sorry(storeConvID, fmt.Sprintf("chunk %d/%d", i+1, len(chunks)))
+			// files Axle does not accept, sent back with its answer (chunk_axle.go)
+			chunk_fill_axle(storeConvID, fmt.Sprintf("chunk %d/%d", i+1, len(chunks)))
 		}
 		theory := result
 		nfiles := 0

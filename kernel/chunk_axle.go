@@ -5,6 +5,7 @@ import (
 	"log"
 	"os"
 	"path/filepath"
+	"sort"
 	"strings"
 )
 
@@ -102,4 +103,82 @@ func chunkAxleVerdicts(tag, dir string, names []string) chunkAxleResult {
 		}
 	}
 	return r
+}
+
+// A theory chunk whose files Axle did not accept was stored as it was, the conversation that
+// wrote them never shown Axle's answer: 12/23 20:51 to 12/24 00:28 the nine chunks of
+// 0f8b5d4938ac stored 87 .lean files, 64 accepted — the others "No goals to be solved",
+// List.indexOf and List.enum not in the environment, List.mem_cons_self applied to an argument,
+// written against a Lean the sandbox downloaded — and dev_proof_preflight read none of them.
+
+// chunkAxleRounds bounds the continues a chunk is given for files Axle did not accept.
+var chunkAxleRounds = 2
+
+const (
+	chunkAxleWhere = "这个对话写的 .lean 文件"
+	// %[1]d files not accepted, %[2]d checked, %[3]s Axle's environment
+	chunkAxleWhatFmt = "内核在这台机器上把 %[2]d 个文件交给 Axle（%[3]s）检查，%[1]d 个没有通过"
+	// %[1]s the chunk, %[2]d not accepted, %[3]d round
+	chunkAxleContinueLogFmt = "chunk_axle: %[1]s: %[2]d file(s) Axle did not accept — continue round %[3]d"
+	// %[1]s the chunk, %[2]d not accepted
+	chunkAxleNotSettledLogFmt = "chunk_axle: %[1]s: %[2]d file(s) Axle did not accept — NOT continuing (conversation not settled)"
+)
+
+// chunkAxleFailures: the chunk's files Axle did not accept, each with the gate's text.
+func chunkAxleFailures(tag string, files []chunkFile) map[string]string {
+	dir, err := os.MkdirTemp("", "einsteinos_chunk_axle_")
+	if err != nil {
+		return nil
+	}
+	defer os.RemoveAll(dir)
+	var names []string
+	for _, f := range files {
+		if strings.HasSuffix(f.Name, ".lean") {
+			name := filepath.Base(f.Name)
+			if os.WriteFile(filepath.Join(dir, name), f.Content, 0o644) == nil {
+				names = append(names, name)
+			}
+		}
+	}
+	return chunkAxleVerdicts(tag, dir, names).fails
+}
+
+// chunk_fill_axle continues convID, at most chunkAxleRounds times, with Axle's answer on each of
+// its files Axle did not accept, while a round leaves fewer of them.
+func chunk_fill_axle(convID, tag string) {
+	files := sorryFilesFn(convID)
+	if len(files) == 0 {
+		return
+	}
+	fails := chunkAxleFailures(tag, files)
+	for round := 1; round <= chunkAxleRounds && len(fails) > 0; round++ {
+		if !sorrySettledFn(convID) {
+			log.Printf(chunkAxleNotSettledLogFmt, tag, len(fails))
+			return
+		}
+		log.Printf(chunkAxleContinueLogFmt, tag, len(fails), round)
+		sorryContinueFn(convID, chunkAxlePrompt(fails, len(files)))
+		sorryForgetFn(convID) // the files changed: download them again
+		next := chunkAxleFailures(tag, sorryFilesFn(convID))
+		if len(next) >= len(fails) {
+			return
+		}
+		fails = next
+	}
+}
+
+// chunkAxlePrompt: the kernel's continue message, Axle's answer on each file inserted.
+func chunkAxlePrompt(fails map[string]string, checked int) string {
+	names := make([]string, 0, len(fails))
+	for n := range fails {
+		names = append(names, n)
+	}
+	sort.Strings(names)
+	var b strings.Builder
+	for _, n := range names {
+		b.WriteString(fails[n])
+		b.WriteString("\n")
+	}
+	what := fmt.Sprintf(chunkAxleWhatFmt, len(fails), checked, leanCheckEnvironment)
+	return BaguFor(WorkProof, chunkAxleWhere, what, b.String(), fmt.Sprint(len(fails)), theoryTo())
 }
