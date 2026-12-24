@@ -47,22 +47,59 @@ func chunkAxleCheck(tag string, files []chunkFile) string {
 	if len(names) == 0 {
 		return ""
 	}
-	// one file at a time, so each is counted as accepted or not
+	v := chunkAxleVerdicts(tag, dir, names)
 	var lines []string
-	accepted := 0
 	for _, n := range names {
-		kind, text := leanGate(dir, []string{n})
-		if kind == "" {
-			accepted++
-			continue
+		if t, bad := v.fails[n]; bad {
+			lines = append(lines, t)
+			log.Printf(chunkAxleFailLogFmt, tag, strings.ReplaceAll(t, "\n", " | "))
 		}
-		lines = append(lines, text)
-		log.Printf(chunkAxleFailLogFmt, tag, strings.ReplaceAll(text, "\n", " | "))
 	}
+	accepted := len(names) - len(v.fails)
 	log.Printf(chunkAxleLogFmt, tag, len(names), accepted, leanCheckEnvironment)
 	text := strings.Join(lines, "\n")
 	if accepted == len(names) {
 		text = fmt.Sprintf(chunkAxleAllFmt, len(names))
 	}
 	return fmt.Sprintf(chunkAxleSectionFmt, leanCheckEnvironment, text)
+}
+
+// 12/24 00:06 to 00:28 Axle answered none of six attempts on a file of theorize_chunk_9, each
+// file after it was tried six times again — 3m20s a file — and five were left unchecked after
+// 23 minutes; at 00:14 and 00:22 it answered between them.
+
+const (
+	// %[1]s the chunk, %[2]s the file Axle gave no answer on, %[3]d files after it
+	chunkAxleDownLogFmt = "chunk_axle: %[1]s: Axle gave no answer on %[2]s — it and the %[3]d file(s) after it are checked once the rest are"
+)
+
+// chunkAxleResult: the files Axle did not accept (unproved or unchecked), each with the gate's text.
+type chunkAxleResult struct{ fails map[string]string }
+
+// chunkAxleVerdicts checks each file in names one at a time; once Axle gives no answer on one,
+// that file and the rest wait, and are checked again after the others, once.
+func chunkAxleVerdicts(tag, dir string, names []string) chunkAxleResult {
+	r := chunkAxleResult{fails: map[string]string{}}
+	var later []string
+	for i, n := range names {
+		if len(later) > 0 {
+			later = append(later, n)
+			continue
+		}
+		kind, text := leanGate(dir, []string{n})
+		switch kind {
+		case "":
+		case GateLeanUnchecked:
+			log.Printf(chunkAxleDownLogFmt, tag, n, len(names)-i-1)
+			later = append(later, n)
+		default:
+			r.fails[n] = text
+		}
+	}
+	for _, n := range later {
+		if kind, text := leanGate(dir, []string{n}); kind != "" {
+			r.fails[n] = text
+		}
+	}
+	return r
 }

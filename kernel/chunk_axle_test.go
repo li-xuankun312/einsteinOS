@@ -34,3 +34,35 @@ func TestATheoryChunksFilesAreCheckedByAxleBeforeTheyAreStored(t *testing.T) {
 		t.Fatalf("no .lean file")
 	}
 }
+
+// 12/24 00:06–00:28: Axle not answering one file cost every later file six attempts of its own
+func TestFilesAfterOneAxleGaveNoAnswerOnAreCheckedOnceTheRestAre(t *testing.T) {
+	old := leanVerifyFn
+	defer func() { leanVerifyFn = old }()
+	var asked []string
+	down := true
+	leanVerifyFn = func(payload string) string {
+		for _, n := range []string{"aFirst", "bSilent", "cAfter"} {
+			if strings.Contains(payload, n) {
+				asked = append(asked, n)
+				if n == "bSilent" && down {
+					down = false
+					return ""
+				}
+			}
+		}
+		return `{"okay": true, "lean_messages": {"errors": []}}`
+	}
+	files := []chunkFile{
+		{Name: "A.lean", Content: []byte("theorem aFirst : 1 = 1 := rfl\n")},
+		{Name: "B.lean", Content: []byte("theorem bSilent : 1 = 1 := rfl\n")},
+		{Name: "C.lean", Content: []byte("theorem cAfter : 1 = 1 := rfl\n")},
+	}
+	got := chunkAxleCheck("chunk 9/9", files)
+	if want := fmt.Sprintf(chunkAxleSectionFmt, leanCheckEnvironment, fmt.Sprintf(chunkAxleAllFmt, 3)); got != want {
+		t.Fatalf("%q", got)
+	}
+	if strings.Join(asked, " ") != "aFirst bSilent bSilent cAfter" {
+		t.Fatalf("asked in order %v", asked)
+	}
+}
