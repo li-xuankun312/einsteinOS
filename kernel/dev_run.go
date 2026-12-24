@@ -1235,7 +1235,14 @@ func (r *devRun) runUnit(unit DevPlanNode, idx, total int) (stdout string, passe
 		} else {
 			plan.ClearSilent(unit.ID) // it wrote something: whatever is wrong now is the unit's, not the conversation's
 		}
-		n := plan.Fail(unit.ID, DevFailure{Kind: kind, Text: text, BaseRef: next, BaseSHA: KernelPushed(r.devRepo, next)})
+		failed := DevFailure{Kind: kind, Text: text, BaseRef: next, BaseSHA: KernelPushed(r.devRepo, next)}
+		// the attempt's newest lean_copied, the kernel's verdict's own included, goes with the
+		// failure the attempt ends on (leanCopiedKept)
+		if c := gateSection(out.Result.GateText, out.Result.Gates, "lean_copied"); c != "" {
+			leanCopied = c
+		}
+		failed.LeanCopied = leanCopiedKept(failed, leanCopied)
+		n := plan.Fail(unit.ID, failed)
 		log.Printf("dev_from_theorems: %s unit %d/%d id=%s FAILED verification (%s), attempt %d; code on %q",
 			r.repo, idx+1, total, unit.ID, kind, n, out.Pushed)
 		// what failed, as the next attempt is given it: 11/26 19:55:15 uintegration01529aaa82b9

@@ -70,3 +70,24 @@ func TestAParkAfterLeanUnprovedKeepsTheAttemptsNewestLeanCopied(t *testing.T) {
 		t.Fatalf("%+v", got)
 	}
 }
+
+// 12/24 13:24:31 u6b6e9d378b's attempt 3 ended on lean_unproved, its lean_copied last measured at
+// 10:46:38: the failure the plan records for the unit keeps that lean_copied beside it, and the
+// next attempt's prompt holds both as the gates wrote them
+func TestTheFailureAnAttemptEndsOnKeepsItsNewestLeanCopied(t *testing.T) {
+	copied := "lean_copied: 20 declaration(s) of the unit's Lean are the theory's own text, not the unit's (.einsteinOS/theory.md holds each, comments and white space aside):\n  lean/u6b6e9d378b/QsaCacheIndexerAttention.lean: def countTo"
+	unproved := "lean_unproved: lean/u6b6e9d378b/QsaCacheIndexerAttention.lean does not check in Lean (Axle, lean-4.35.0): -:349:8-349:27: error: (kernel) deterministic timeout"
+	failed := DevFailure{Kind: "lean_unproved", Text: unproved, BaseRef: "dev-92282c03d4-wip-u6b6e9d378b"}
+	failed.LeanCopied = leanCopiedKept(failed, copied)
+	p := &DevPlan{}
+	p.Fail("u6b6e9d378b", failed)
+	got := p.ResumeFrom("u6b6e9d378b")
+	if got.LeanCopied != copied || got.Text != unproved {
+		t.Fatalf("%+v", got)
+	}
+	r := &devRun{plan: p}
+	prompt := r.unitPrompt(DevPlanNode{ID: "u6b6e9d378b"}, 0, 41, 4, got, "dev")
+	if !strings.Contains(prompt, unproved) || !strings.Contains(prompt, copied) {
+		t.Fatalf("%s", truncStr(prompt, 800))
+	}
+}
