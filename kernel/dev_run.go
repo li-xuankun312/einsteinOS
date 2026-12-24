@@ -1398,6 +1398,9 @@ func (r *devRun) unitPrompt(unit DevPlanNode, idx, total, attempt int, fail DevF
 			c.WriteString(fail.LeanCopied + "\n")
 		}
 		c.WriteString("\n")
+	} else if fail.LeanCopied != "" {
+		// a unit split from another: the parent's lean_copied on its modules (leanCopiedOfModules)
+		c.WriteString(fail.LeanCopied + "\n\n")
 	}
 	c.WriteString(hardwareSection(r.hwInfo))
 	if r.plan != nil {

@@ -756,9 +756,48 @@ func (p *DevPlan) Split(id string, groups [][]string, scopes []string, reason st
 		parent = p.node(id)
 		parent.Children = append(parent.Children, k.ID)
 	}
+	// the parent's newest lean_copied, its lines on each child's modules, is what each child's
+	// first attempt is given (leanCopiedOfModules)
+	lf := p.LastFailure[id]
+	copied := lf.LeanCopied
+	if copied == "" {
+		copied = gateSection(lf.Text, gateKindsOf(lf.Text), "lean_copied")
+	}
 	delete(p.FixAttempts, id)
 	delete(p.LastFailure, id)
+	for _, k := range kids {
+		if c := leanCopiedOfModules(copied, k.Modules); c != "" {
+			if p.LastFailure == nil {
+				p.LastFailure = map[string]DevFailure{}
+			}
+			p.LastFailure[k.ID] = DevFailure{LeanCopied: c}
+		}
+	}
 	return kids
+}
+
+// leanCopiedOfModules: the lines of copied, a lean_copied text, that name a file of one of mods,
+// counted and listed as the gate writes them, or "". 12/24 13:40:58 u6b6e9d378b was split into
+// u71ef63b603 (QsaCacheIndexerAttention.lean, QsaDecodeAttnSplitK.lean) and u127587a7be
+// (QsaBlockSelect.lean, NativeQsaScoreMma.lean); their first attempts were given nothing of the
+// parent's lean_copied, and their first verifications measured 127 and 10 declarations the
+// theory's own text at 14:19:31 and 14:14:31.
+func leanCopiedOfModules(copied string, mods []string) string {
+	want := map[string]bool{}
+	for _, m := range mods {
+		want[path.Base(m)] = true
+	}
+	var keep []string
+	for _, l := range strings.Split(copied, "\n") {
+		t := strings.TrimSpace(l)
+		if f, _, ok := strings.Cut(t, ": "); ok && strings.HasSuffix(f, ".lean") && want[path.Base(f)] {
+			keep = append(keep, t)
+		}
+	}
+	if len(keep) == 0 {
+		return ""
+	}
+	return fmt.Sprintf(gateLeanCopiedFmt, len(keep), linesList(keep, 40))
 }
 
 // Reconcile brings a stored plan in line with the CURRENT theory without

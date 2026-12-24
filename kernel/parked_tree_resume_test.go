@@ -91,3 +91,43 @@ func TestTheFailureAnAttemptEndsOnKeepsItsNewestLeanCopied(t *testing.T) {
 		t.Fatalf("%s", truncStr(prompt, 800))
 	}
 }
+
+// 12/24 13:40:58 u6b6e9d378b was split into u71ef63b603 and u127587a7be, whose first verifications
+// measured 127 and 10 declarations the theory's own text: each child's first attempt is given the
+// parent's newest lean_copied, its lines on that child's modules, counted and listed as the gate
+// writes them
+func TestASplitGivesEachChildTheParentsLeanCopiedOnItsModules(t *testing.T) {
+	copied := "lean_copied: 3 declaration(s) of the unit's Lean are the theory's own text, not the unit's (.einsteinOS/theory.md holds each, comments and white space aside):\n" +
+		"  lean/u6b6e9d378b/QsaCacheIndexerAttention.lean: def countTo\n" +
+		"  lean/u6b6e9d378b/QsaBlockSelect.lean: def takeQuota\n" +
+		"  lean/u6b6e9d378b/NativeQsaScoreMma.lean: theorem tiles_disjoint\n  (+5 more)"
+	p := &DevPlan{Nodes: []DevPlanNode{{ID: "u6b6e9d378b", Modules: []string{"QsaCacheIndexerAttention.lean", "QsaBlockSelect.lean", "NativeQsaScoreMma.lean"}}}}
+	p.FixAttempts = map[string]int{"u6b6e9d378b": 3}
+	p.LastFailure = map[string]DevFailure{"u6b6e9d378b": {Kind: "lean_unproved", Text: "lean_unproved: x", LeanCopied: copied}}
+	kids := p.Split("u6b6e9d378b", [][]string{{"QsaCacheIndexerAttention.lean"}, {"QsaBlockSelect.lean", "NativeQsaScoreMma.lean"}}, nil, "3 fix attempts used")
+	if len(kids) != 2 {
+		t.Fatalf("%+v", kids)
+	}
+	a, b := p.ResumeFrom(kids[0].ID), p.ResumeFrom(kids[1].ID)
+	if !strings.HasPrefix(a.LeanCopied, "lean_copied: 1 declaration") || !strings.Contains(a.LeanCopied, "def countTo") || strings.Contains(a.LeanCopied, "takeQuota") {
+		t.Fatalf("first child: %q", a.LeanCopied)
+	}
+	if !strings.HasPrefix(b.LeanCopied, "lean_copied: 2 declaration") || !strings.Contains(b.LeanCopied, "takeQuota") || !strings.Contains(b.LeanCopied, "tiles_disjoint") || strings.Contains(b.LeanCopied, "countTo") {
+		t.Fatalf("second child: %q", b.LeanCopied)
+	}
+	if a.Kind != "" || a.BaseRef != "" || p.FixAttempts[kids[0].ID] != 0 {
+		t.Fatalf("the child starts as a first attempt on the dev branch: %+v", a)
+	}
+	r := &devRun{plan: p}
+	if prompt := r.unitPrompt(kids[0], 0, 42, 1, a, "dev"); !strings.Contains(prompt, a.LeanCopied) {
+		t.Fatalf("the first attempt's prompt holds it: %s", truncStr(prompt, 600))
+	}
+	// a parent with no lean_copied measured: the children are given nothing
+	q := &DevPlan{Nodes: []DevPlanNode{{ID: "p", Modules: []string{"A.lean", "B.lean"}}}}
+	q.LastFailure = map[string]DevFailure{"p": {Kind: "compile_fail", Text: "src/a.cu:1: error"}}
+	for _, k := range q.Split("p", [][]string{{"A.lean"}, {"B.lean"}}, nil, "r") {
+		if f := q.ResumeFrom(k.ID); f.LeanCopied != "" {
+			t.Fatalf("%+v", f)
+		}
+	}
+}
