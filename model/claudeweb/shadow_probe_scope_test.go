@@ -28,3 +28,25 @@ func TestAFileWrittenOrAHereDocumentIsNotAProbeOfTheNetwork(t *testing.T) {
 		t.Errorf("%q", got)
 	}
 }
+
+// 12/24 19:16:05 to 19:26:56 nine commands of u7fb2c42158's conversation, fixing its build.sh, were
+// not run here for a probe word in a comment or a sed script; the kernel saw no change three times.
+func TestACommentOrASingleQuotedWordIsNotAProbeOfTheNetwork(t *testing.T) {
+	for _, c := range []string{
+		"cd /home/claude/baloon-u7fb2c42158\n# host compile of load_main.cpp needs the corex include\nsed -i 's|HFLAGS=|HFLAGS=\"-I$COREX/include\" |' .einsteinOS/verify/u7fb2c42158/build.sh",
+		"sed -i 's/ping -c1 x/true/' a.sh",
+		"echo 'host x' > notes.txt",
+	} {
+		if got := shadowClassScoped(c, probeScope("bash_tool", c)); got == routeProbe {
+			t.Errorf("%q taken for a probe", c)
+		}
+	}
+	for _, c := range []string{"ping -c1 github.com # check", "bash -c \"x; host github.com\"", "x=1; dig api.github.com", "python3 -c 'import socket; socket.getaddrinfo(\"h\", 1)'"} {
+		if got := shadowClassScoped(c, probeScope("bash_tool", c)); got != routeProbe {
+			t.Errorf("%q: %s", c, got)
+		}
+	}
+	if got := withoutCommentsAndSingleQuoted("a 'b # c' # d\ne \"f # g\""); got != "a '' \ne \"f # g\"" {
+		t.Errorf("%q", got)
+	}
+}

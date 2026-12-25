@@ -17,7 +17,61 @@ func probeScope(toolName, command string) string {
 	if isCreateFile(toolName) || isStrReplace(toolName) {
 		return ""
 	}
-	return withoutHeredocBodies(command)
+	run := withoutHeredocBodies(command)
+	// a resolver call is code a quoted program runs (python3 -c '…getaddrinfo…'): kept
+	return withoutCommentsAndSingleQuoted(run) + "\n" + strings.Join(resolverCallRe.FindAllString(run, -1), "\n")
+}
+
+// resolverCallRe: the calls of a program that ask whether a host resolves or answers.
+var resolverCallRe = regexp.MustCompile(`getaddrinfo|gethostbyname|create_connection\(`)
+
+// withoutCommentsAndSingleQuoted: a bash command with its comments (a # that begins a word, to
+// the end of its line) and the text of its single-quoted strings left out — words a command is
+// given or a comment holds, not commands it runs. 12/24 19:16:05 to 19:26:56 nine bash commands
+// of u7fb2c42158's conversation 5a56547a were "not run here: a probe of the network" while it
+// fixed the cuda_runtime.h include of its build.sh; the kernel said at 19:16:35, 19:22:56 and
+// 19:27:03 that its files were those of the last rejected verification and ended it, its words
+// "No diff - it's committed. But the kernel doesn't see it".
+func withoutCommentsAndSingleQuoted(command string) string {
+	var b strings.Builder
+	inSingle, inDouble, escaped := false, false, false
+	wordStart := true
+	rs := []rune(command)
+	for i := 0; i < len(rs); i++ {
+		r := rs[i]
+		switch {
+		case inSingle:
+			if r == '\'' {
+				inSingle = false
+				b.WriteRune(r)
+			}
+			continue
+		case escaped:
+			escaped = false
+		case r == '\\':
+			escaped = true
+		case inDouble:
+			if r == '"' {
+				inDouble = false
+			}
+		case r == '\'':
+			inSingle = true
+		case r == '"':
+			inDouble = true
+		case r == '#' && wordStart:
+			for i < len(rs) && rs[i] != '\n' {
+				i++
+			}
+			if i < len(rs) {
+				b.WriteRune('\n')
+			}
+			wordStart = true
+			continue
+		}
+		b.WriteRune(r)
+		wordStart = !inSingle && !inDouble && (r == ' ' || r == '\t' || r == '\n' || r == ';' || r == '&' || r == '|' || r == '(')
+	}
+	return b.String()
 }
 
 // heredocStartRe: a here-document's operator and its delimiter word, quoted or not.
