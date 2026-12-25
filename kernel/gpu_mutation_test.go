@@ -182,9 +182,9 @@ func TestEachCopysTestIsSaid(t *testing.T) {
 	}
 }
 
-// 12/15 one of six copies said to exit 0, a different one each verification: a copy that passes
-// once and fails run again is inconclusive, not unchecked.
-func TestACopyPassingOnceThenFailingIsInconclusive(t *testing.T) {
+// 12/25 00:30:31 u3c54588b18's copy with gdn_step_kernel's body skipped passed its test once and
+// failed it run again, and the unit passed: a copy that passes once is unchecked, both exits said.
+func TestACopyPassingOnceThenFailingIsUnchecked(t *testing.T) {
 	realRunner(t)
 	ws := t.TempDir()
 	unit := "u2726a197a5"
@@ -195,7 +195,7 @@ func TestACopyPassingOnceThenFailingIsInconclusive(t *testing.T) {
 	write(t, ws, test, "if [ -e ran ]; then exit 1; fi; touch ran; exit 0")
 	files := map[string][]string{"l2_norm": {"src/k.cu"}}
 	unchecked, inconclusive := resultUnchecked(ws, build, test, "", files, time.Minute, time.Minute)
-	if len(unchecked) != 0 || len(inconclusive) != 1 || !strings.Contains(inconclusive[0], "exited 0, then 1 run again") {
+	if len(inconclusive) != 0 || len(unchecked) != 1 || !strings.Contains(unchecked[0], "l2_norm (its copy's test.sh exited 0, then 1 run again)") {
 		t.Fatalf("unchecked %v inconclusive %v", unchecked, inconclusive)
 	}
 	write(t, ws, test, "exit 0")

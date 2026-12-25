@@ -308,7 +308,12 @@ func resultUncheckedTimed(ws, build, test, env string, files map[string][]string
 			mt.test += time.Since(ts)
 			log.Printf(mutationTestLogFmt, k, muts[i].dir, code2, err2, time.Since(ts).Round(time.Millisecond), mutationTail(out2))
 			if err2 != nil || code2 != 0 {
-				inconclusive = append(inconclusive, fmt.Sprintf(mutationTwiceFmt, k, code2))
+				// a test that passed once with the kernel's body skipped can pass on what the
+				// kernel did not compute: unchecked, both exits said. 12/25 00:30:31
+				// u3c54588b18's copy with gdn_step_kernel's body skipped ended "32 / 32 tests
+				// passed" on its first run and "FAIL: gdn_step output[0]" on its second, and the
+				// unit passed with the kernel called inconclusive
+				unchecked = append(unchecked, fmt.Sprintf(mutationTwiceFmt, k, code2))
 				continue
 			}
 			unchecked = append(unchecked, k)
