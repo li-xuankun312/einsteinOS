@@ -1687,12 +1687,24 @@ func (r *devRun) reviewBlame(unit DevPlanNode, verdict string) []string {
 		}
 	}
 	own := devUnitPriorFiles(dir, r.branch, unit.ID)
+	show := func(f string) string {
+		b, _ := exec.Command("git", "-C", dir, "show", r.branch+":"+f).Output()
+		return string(b)
+	}
+	build, test := devVerifyScripts(unit.ID)
+	if tests := reviewOwnTests(verdict, own, show(build)+show(test), show); len(tests) > 0 {
+		log.Printf(reviewOwnTestsFmt, r.repo, unit.ID, strings.Join(tests, " "))
+		return nil
+	}
 	blames := blameOnBranch(dir, r.branch, unit.ID, verdict, sources, inPlan, own)
 	if dropped := outsidePlan(blameOnBranch(dir, r.branch, unit.ID, verdict, sources, nil, own), inPlan); len(dropped) > 0 {
 		log.Printf(reviewOutsidePlanFmt, r.repo, unit.ID, strings.Join(dropped, " "), map[bool]string{true: "the verdict is unit " + unit.ID + "'s", false: "units of this plan: " + strings.Join(blames, " ")}[len(blames) == 0])
 	}
 	return blames
 }
+
+// %[1]s the repository, %[2]s the unit, %[3]s its own test's files the verdict is on (reviewOwnTests)
+const reviewOwnTestsFmt = "dev_from_theorems: %[1]s unit %[2]s: the review faulted its own test (%[3]s) — the verdict is the unit's"
 
 // reviewOutsidePlanFmt: said whenever a verdict names code that port maps of earlier plans give
 // to units that will not run — 11/10 14:36 it went unsaid, and the bug with it.

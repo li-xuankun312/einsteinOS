@@ -112,3 +112,29 @@ func TestAWordOfProseInAVerdictIsNotTakenForADefinition(t *testing.T) {
 		t.Fatalf("a name only code has: owners %v", owners)
 	}
 }
+
+// 12/24 21:56:07 p30f89d64e6's review found its own tests/k22_core_port/test_core_port.cpp vacuous,
+// naming no file and the definitions the test calls; the definitions' port map was uc6b177ad17's,
+// which was reopened, and p30f89d64e6 passed. A verdict on the unit's own test is the unit's.
+func TestAVerdictOnTheUnitsOwnTestIsTheUnits(t *testing.T) {
+	verdict := "FAIL: unit test is vacuous for block_layer/pre/post, `layer_fused_gr`, `layer_verify_compatible` (always-true checks) and never calls `moe_layer`; gutting all four still yields 144/144 PASSED"
+	own := []string{".einsteinOS/port/p30f89d64e6.tsv", "tests/k22_core_port/test_core_port.cpp"}
+	scripts := "clang++ -Iinclude tests/k22_core_port/test_core_port.cpp src/core/layer.cpp -o t\n./t\n"
+	files := map[string]string{"tests/k22_core_port/test_core_port.cpp": "int main(){ CHECK(layer_fused_gr(cfg, 3) || true); }"}
+	read := func(f string) string { return files[f] }
+	got := reviewOwnTests(verdict, own, scripts, read)
+	if len(got) != 1 || got[0] != "tests/k22_core_port/test_core_port.cpp" {
+		t.Fatalf("%v", got)
+	}
+	// a verdict naming the test file by path
+	if got := reviewOwnTests("FAIL: tests/k22_core_port/test_core_port.cpp checks nothing", own, scripts, func(string) string { return "" }); len(got) != 1 {
+		t.Fatalf("by path: %v", got)
+	}
+	// a file the unit wrote that its scripts do not name, or a verdict on another definition: not its test
+	if got := reviewOwnTests(verdict, own, "clang++ src/x.cpp", read); len(got) != 0 {
+		t.Fatalf("not in its scripts: %v", got)
+	}
+	if got := reviewOwnTests("FAIL: `gr_norm` divides by zero", own, scripts, read); len(got) != 0 {
+		t.Fatalf("another definition: %v", got)
+	}
+}

@@ -174,13 +174,7 @@ func definesWithBody(src, sym string) bool {
 // unit pf7b804cf95 ("gr_norm normalizes jointly over all 4 streams …") named no file, and
 // the attribution by path found no owner at all.
 func reviewSymbolOwners(verdict string, entries []portMapEntry, read func(file string) string) map[string][]string {
-	named := map[string]bool{}
-	for _, w := range reviewIdentRe.FindAllString(verdict, -1) {
-		if reviewPlainWord(w) && !reviewWrittenAsCode(verdict, w) {
-			continue
-		}
-		named[w] = true
-	}
+	named := reviewNamed(verdict)
 	out := map[string][]string{}
 	body := map[string]bool{}
 	for _, e := range entries {
@@ -200,6 +194,53 @@ func reviewSymbolOwners(verdict string, entries []portMapEntry, read func(file s
 	for f, units := range out {
 		sort.Strings(units)
 		out[f] = dedupStrings(units)
+	}
+	return out
+}
+
+// reviewNamed: the names verdict gives a definition — every name only code has, and a word of
+// prose where the verdict writes it as code (reviewWrittenAsCode).
+func reviewNamed(verdict string) map[string]bool {
+	named := map[string]bool{}
+	for _, w := range reviewIdentRe.FindAllString(verdict, -1) {
+		if reviewPlainWord(w) && !reviewWrittenAsCode(verdict, w) {
+			continue
+		}
+		named[w] = true
+	}
+	return named
+}
+
+// reviewOwnTests: the files of own (what the unit's own commits wrote on the branch) that its
+// verify scripts name — the sources of its own test — which the verdict names by path or whose
+// text calls a definition the verdict names. A verdict on them is the unit's, whatever port map
+// writes the definitions the test exercises. 12/24 21:56:07 p30f89d64e6's review found its own
+// tests/k22_core_port/test_core_port.cpp vacuous for block_layer, layer_fused_gr and
+// layer_verify_compatible and never calling moe_layer; the verdict named no file, the
+// definitions were attributed to uc6b177ad17's port map, uc6b177ad17 was reopened, and
+// p30f89d64e6 passed with the vacuous test it wrote.
+func reviewOwnTests(verdict string, own []string, scripts string, read func(file string) string) []string {
+	named := reviewNamed(verdict)
+	paths := map[string]bool{}
+	for _, p := range reviewPaths(verdict) {
+		paths[p] = true
+	}
+	var out []string
+	for _, f := range own {
+		if !strings.Contains(scripts, f) {
+			continue
+		}
+		if paths[f] {
+			out = append(out, f)
+			continue
+		}
+		src := read(f)
+		for w := range named {
+			if regexp.MustCompile(`\b` + regexp.QuoteMeta(w) + `\s*\(`).MatchString(src) {
+				out = append(out, f)
+				break
+			}
+		}
 	}
 	return out
 }
