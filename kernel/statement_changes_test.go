@@ -27,3 +27,22 @@ func TestAStatementChangeIsMeasuredAndWrittenIntoTheChunk(t *testing.T) {
 		}
 	}
 }
+
+// 12/24 23:19:15 u3c54588b18's conversation replaced gate_neg_nonpos with sign_neg in its mirror;
+// the change is kept for the unit, whichever conversation made it, and its review is given it.
+func TestAStatementChangedInAUnitsMirrorGoesToItsReview(t *testing.T) {
+	p := "/home/claude/baloon-u3c54588b18/lean/u3c54/PleBlock.lean"
+	old := "theorem gate_neg_nonpos (sq : Int → Int) (eps s : Int) (hs : s < 0) (hq : 0 ≤ sq (max s.natAbs eps)) : gateInput sq eps s ≤ 0"
+	new := "theorem sign_neg (s : Int) (hs : s < 0) : sign s = -1"
+	RecordStatementChangeAt("1a07599c", p, old, new)
+	got := reviewStatementChanges("u3c54588b18")
+	if !strings.Contains(got, "PleBlock.lean") || !strings.Contains(got, "was: "+old) || !strings.Contains(got, "now: "+new) || !strings.Contains(got, "fewer quantified variables") {
+		t.Fatalf("%s", got)
+	}
+	if reviewStatementChanges("u9a6a9e62a8") != "" {
+		t.Fatal("another unit's review: nothing")
+	}
+	if len(StatementChangesFor("1a07599c")) == 0 {
+		t.Fatal("still recorded for the conversation")
+	}
+}

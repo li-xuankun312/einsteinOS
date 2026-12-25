@@ -1312,6 +1312,8 @@ func dev_review_unit_inner(pid int64, repo, branch string, unitNum, totalUnits i
 		c.WriteString(fmt.Sprintf(reviewPortStepFmt, status["port_map"]))
 	}
 	c.WriteString(reviewTheoryFact)
+	// the theorem statements the unit's conversations changed (statement_changes.go)
+	c.WriteString(reviewStatementChanges(status["unit_id"]))
 	var files []ForkFile
 	if f, ok := reviewDevConvFile(repo, status); ok {
 		c.WriteString(fmt.Sprintf(reviewDevConvFmt, localUploadsPath(f.Name)))

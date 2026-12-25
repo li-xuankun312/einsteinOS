@@ -14,6 +14,7 @@ package kernel
 
 import (
 	"fmt"
+	"path"
 	"regexp"
 	"strings"
 	"sync"
@@ -58,6 +59,58 @@ func RecordStatementChange(convID, file, old, new string) []string {
 	stmtChanges[convID] = append(stmtChanges[convID], StatementChange{File: file, Old: old, New: new, Signals: sig})
 	stmtMu.Unlock()
 	return sig
+}
+
+// unitMirrorRe: the unit whose mirror a path is in (devUnitMirrorDir: <repo>-<unit id>/…)
+var unitMirrorRe = regexp.MustCompile(`-((?:u|p)[0-9a-f]{10}|uintegration[0-9a-f]{12})/`)
+
+var stmtByUnit = map[string][]StatementChange{} // unit id -> changes in its mirror, in order
+
+// RecordStatementChangeAt records a changed statement of the file at fullPath for conversation
+// convID, as RecordStatementChange does, and for the unit whose mirror holds the file, whichever
+// of the unit's conversations made it — what the unit's review is given (UnitStatementChanges).
+func RecordStatementChangeAt(convID, fullPath, old, new string) []string {
+	sig := RecordStatementChange(convID, path.Base(fullPath), old, new)
+	if m := unitMirrorRe.FindStringSubmatch(fullPath); m != nil {
+		stmtMu.Lock()
+		stmtByUnit[m[1]] = append(stmtByUnit[m[1]], StatementChange{File: path.Base(fullPath), Old: old, New: new, Signals: sig})
+		stmtMu.Unlock()
+	}
+	return sig
+}
+
+// UnitStatementChanges returns the changes recorded in unitID's mirror.
+func UnitStatementChanges(unitID string) []StatementChange {
+	stmtMu.Lock()
+	defer stmtMu.Unlock()
+	return append([]StatementChange(nil), stmtByUnit[unitID]...)
+}
+
+// %[1]s the changes, each as renderStatementChangeLines writes it
+const reviewStatementChangesFmt = "[THEOREM STATEMENTS THE UNIT'S CONVERSATIONS CHANGED — measured by the kernel]\n%[1]s"
+
+// renderStatementChangeLines: each change, its file, its statement before and after and what
+// the kernel measured of it.
+func renderStatementChangeLines(ch []StatementChange) string {
+	var b strings.Builder
+	for _, c := range ch {
+		b.WriteString(fmt.Sprintf("- %s\n  was: %s\n  now: %s\n  measured: %s\n", c.File, c.Old, c.New, strings.Join(c.Signals, "; ")))
+	}
+	return b.String()
+}
+
+// reviewStatementChanges: the block a unit's review is given of the statements its
+// conversations changed, or "". 12/24 23:19:15 u3c54588b18's conversation replaced
+// gate_neg_nonpos (sq eps s, s < 0 → gateInput sq eps s ≤ 0) with sign_neg (sign s = -1), and
+// at 23:18:04 and 23:18:09 changed a16_props and back; the kernel measured them ("fewer
+// quantified variables (3 → 2)", "the claim changed") and only logged them, and the unit's
+// review, given none of it, passed it at 00:41:46.
+func reviewStatementChanges(unitID string) string {
+	ch := UnitStatementChanges(unitID)
+	if len(ch) == 0 {
+		return ""
+	}
+	return fmt.Sprintf(reviewStatementChangesFmt, renderStatementChangeLines(ch))
 }
 
 // StatementChangesFor returns the changes recorded for convID.

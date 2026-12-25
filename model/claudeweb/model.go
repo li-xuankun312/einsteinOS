@@ -10,7 +10,6 @@ import (
 	"iter"
 	"log"
 	"os"
-	"path"
 	"path/filepath"
 	"regexp"
 	"strings"
@@ -484,7 +483,7 @@ func (m *Model) shadowExecuteRaw(convID, toolName, inputJSON string) string {
 		}
 		if json.Unmarshal([]byte(inputJSON), &in) == nil && strings.HasSuffix(in.Path, ".lean") {
 			if o, n := extractTheoremSig(in.OldStr), extractTheoremSig(in.NewStr); o != "" && n != "" && o != n {
-				sig := kernel.RecordStatementChange(convID, path.Base(in.Path), o, n)
+				sig := kernel.RecordStatementChangeAt(convID, in.Path, o, n)
 				log.Printf("[shadow] statement change measured: %s", strings.Join(sig, "; "))
 			}
 		}
